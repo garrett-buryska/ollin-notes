@@ -1,0 +1,95 @@
+import { useEffect, useState } from "react";
+import { NotesView } from "./components/NotesView";
+
+interface Member {
+  id: string;
+  username: string;
+  role: "admin" | "member";
+}
+
+export function App() {
+  const [me, setMe] = useState<Member | null>(null);
+  const [householdCount, setHouseholdCount] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+
+    async function load() {
+      try {
+        const meRes = await fetch("/api/me", { credentials: "same-origin" });
+        if (!meRes.ok) {
+          throw new Error("Authentication required via Ollin Core");
+        }
+        const meData = (await meRes.json()) as { member: Member };
+        if (!active) return;
+        setMe(meData.member);
+
+        const membersRes = await fetch("/api/members", { credentials: "same-origin" });
+        if (membersRes.ok && active) {
+          const membersData = (await membersRes.json()) as { members: Member[] };
+          setHouseholdCount(membersData.members?.length ?? null);
+        }
+      } catch (err) {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Failed to load identity");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-stone-500 text-sm">
+        Loading Ollin Notes…
+      </div>
+    );
+  }
+
+  if (error || !me) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="max-w-md w-full bg-white border border-stone-200 rounded-xl p-6 text-center space-y-2">
+          <h1 className="text-lg font-semibold text-stone-900">Ollin Notes</h1>
+          <p className="text-sm text-rose-700">{error ?? "Unable to verify Member identity."}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-stone-50">
+      <header className="bg-white border-b border-stone-200">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span className="font-semibold text-stone-900 tracking-tight">Ollin Notes</span>
+            {householdCount !== null && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 text-stone-600">
+                {householdCount} Household {householdCount === 1 ? "Member" : "Members"}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-sm text-stone-600">
+            <span className="font-medium text-stone-800">{me.username}</span>
+            <span className="text-xs px-2 py-0.5 rounded bg-stone-100 text-stone-600 capitalize">
+              {me.role}
+            </span>
+          </div>
+        </div>
+      </header>
+      <main className="max-w-6xl mx-auto px-4 py-6">
+        <NotesView currentMemberId={me.id} currentMemberRole={me.role} />
+      </main>
+    </div>
+  );
+}
+
+export default App;
