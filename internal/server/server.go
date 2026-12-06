@@ -1,13 +1,14 @@
 package server
 
 import (
-	"encoding/json"
 	"io/fs"
+	"log"
 	"net/http"
 	"strings"
 
 	"github.com/garrett-buryska/ollin-notes/internal/auth"
 	"github.com/garrett-buryska/ollin-notes/internal/core"
+	"github.com/garrett-buryska/ollin-notes/internal/httpx"
 	"github.com/garrett-buryska/ollin-notes/internal/notes"
 	"github.com/garrett-buryska/ollin-notes/web"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,11 +22,11 @@ func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if pool != nil {
 			if err := pool.Ping(r.Context()); err != nil {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unhealthy"})
+				httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unhealthy"})
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +34,7 @@ func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 		if !ok {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"member": member})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"member": member})
 	})
 
 	mux.HandleFunc("GET /api/members", func(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +44,7 @@ func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 		}
 		members, err := coreClient.ListMembers(r.Context())
 		if err != nil {
+			log.Printf("ollin-notes: failed to fetch household members from core: %v", err)
 			// Fallback to the authenticated caller so UI remains functional if Core is unreachable.
 			members = []core.Member{{
 				ID:       member.ID,
@@ -50,7 +52,7 @@ func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 				Role:     string(member.Role),
 			}}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"members": members})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"members": members})
 	})
 
 	// Notes API
@@ -63,32 +65,27 @@ func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 
 	// Embedded SPA static files.
 	distFS, err := fs.Sub(web.DistFS, "dist")
-	if err == nil {
-		fileServer := http.FileServer(http.FS(distFS))
-		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(r.URL.Path, "/api/") {
-				writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
-				return
-			}
-			cleanPath := strings.TrimPrefix(r.URL.Path, "/")
-			if cleanPath == "" {
-				cleanPath = "index.html"
-			}
-			if _, statErr := fs.Stat(distFS, cleanPath); statErr != nil {
-				r2 := r.Clone(r.Context())
-				r2.URL.Path = "/"
-				fileServer.ServeHTTP(w, r2)
-				return
-			}
-			fileServer.ServeHTTP(w, r)
-		})
+	if err != nil {
+		log.Fatalf("embed dist fs: %v", err)
 	}
+	fileServer := http.FileServer(http.FS(distFS))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			httpx.WriteError(w, http.StatusNotFound, "not found")
+			return
+		}
+		cleanPath := strings.TrimPrefix(r.URL.Path, "/")
+		if cleanPath == "" {
+			cleanPath = "index.html"
+		}
+		if _, statErr := fs.Stat(distFS, cleanPath); statErr != nil {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/"
+			fileServer.ServeHTTP(w, r2)
+			return
+		}
+		fileServer.ServeHTTP(w, r)
+	})
 
 	return mux
-}
-
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
 }

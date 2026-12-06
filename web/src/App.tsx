@@ -14,35 +14,39 @@ export function App() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
     async function load() {
       try {
-        const meRes = await fetch("/api/me", { credentials: "same-origin" });
+        const meRes = await fetch("/api/me", {
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
         if (!meRes.ok) {
           throw new Error("Authentication required via Ollin Core");
         }
         const meData = (await meRes.json()) as { member: Member };
-        if (!active) return;
         setMe(meData.member);
 
-        const membersRes = await fetch("/api/members", { credentials: "same-origin" });
-        if (membersRes.ok && active) {
+        const membersRes = await fetch("/api/members", {
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        if (membersRes.ok) {
           const membersData = (await membersRes.json()) as { members: Member[] };
           setHouseholdCount(membersData.members?.length ?? null);
         }
       } catch (err) {
-        if (active) {
-          setError(err instanceof Error ? err.message : "Failed to load identity");
-        }
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setError(err instanceof Error ? err.message : "Failed to load identity");
       } finally {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
     void load();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 

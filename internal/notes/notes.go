@@ -10,6 +10,8 @@ import (
 
 	"github.com/garrett-buryska/ollin-notes/internal/auth"
 	"github.com/garrett-buryska/ollin-notes/internal/core"
+	"github.com/garrett-buryska/ollin-notes/internal/httpx"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -68,13 +70,13 @@ type noteInput struct {
 func decodeNoteInput(w http.ResponseWriter, r *http.Request) (noteInput, bool) {
 	var req noteInput
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 		return noteInput{}, false
 	}
 
 	req.Title = strings.TrimSpace(req.Title)
 	if req.Title == "" {
-		writeJSONError(w, http.StatusBadRequest, "title is required")
+		httpx.WriteError(w, http.StatusBadRequest, "title is required")
 		return noteInput{}, false
 	}
 	return req, true
@@ -128,11 +130,15 @@ func (h *Handler) enrichUsernames(ctx context.Context, notesList []Note) {
 }
 
 func (h *Handler) fetchNoteByID(ctx context.Context, id string) (Note, error) {
+	parsedID, err := uuid.Parse(id)
+	if err != nil {
+		return Note{}, pgx.ErrNoRows
+	}
 	n, err := scanNote(h.pool.QueryRow(ctx, `
 		SELECT `+noteSelectColumns+`
 		FROM notes
-		WHERE id::text = $1
-	`, id))
+		WHERE id = $1
+	`, parsedID))
 	if err != nil {
 		return Note{}, err
 	}
@@ -161,11 +167,11 @@ func normalizeTags(raw []string) []string {
 func (h *Handler) fetchAccessibleNote(w http.ResponseWriter, r *http.Request, member auth.Member) (Note, bool) {
 	existing, err := h.fetchNoteByID(r.Context(), r.PathValue("id"))
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && existing.OwnerID != member.ID && existing.Visibility == VisibilityPrivate) {
-		writeJSONError(w, http.StatusNotFound, "note not found")
+		httpx.WriteError(w, http.StatusNotFound, "note not found")
 		return Note{}, false
 	}
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "database error")
+		httpx.WriteError(w, http.StatusInternalServerError, "database error")
 		return Note{}, false
 	}
 	return existing, true
@@ -260,7 +266,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			created_at DESC
 	`, member.ID, tagFilter, searchQuery)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "database error")
+		httpx.WriteError(w, http.StatusInternalServerError, "database error")
 		return
 	}
 	defer rows.Close()
@@ -269,18 +275,18 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		n, err := scanNote(rows)
 		if err != nil {
-			writeJSONError(w, http.StatusInternalServerError, "database error")
+			httpx.WriteError(w, http.StatusInternalServerError, "database error")
 			return
 		}
 		items = append(items, n)
 	}
 	if err := rows.Err(); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "database error")
+		httpx.WriteError(w, http.StatusInternalServerError, "database error")
 		return
 	}
 
 	h.enrichUsernames(r.Context(), items)
-	writeJSON(w, http.StatusOK, map[string]any{"notes": items})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"notes": items})
 }
 
 // Create inserts a new Note owned by the authenticated Member (Private by default).
@@ -299,7 +305,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	if input.Visibility != "" {
 		parsed, valid := parseVisibility(input.Visibility)
 		if !valid {
-			writeJSONError(w, http.StatusBadRequest, "invalid visibility")
+			httpx.WriteError(w, http.StatusBadRequest, "invalid visibility")
 			return
 		}
 		vis = parsed
@@ -314,18 +320,18 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		RETURNING id::text
 	`, member.ID, member.Username, input.Title, input.Body, string(vis), tags).Scan(&id)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to create note")
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to create note")
 		return
 	}
 
 	n, err := h.fetchNoteByID(r.Context(), id)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to load created note")
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load created note")
 		return
 	}
 
 	h.recordSharedAudit(r.Context(), member, "note.created", n, "", n.Visibility)
-	writeJSON(w, http.StatusCreated, map[string]any{"note": n})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"note": n})
 }
 
 // Get returns a single Note if the authenticated Member is authorized to view it.
@@ -335,24 +341,30 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	parsedID, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusNotFound, "note not found")
+		return
+	}
+
 	n, err := scanNote(h.pool.QueryRow(r.Context(), `
 		SELECT `+noteSelectColumns+`
 		FROM notes
-		WHERE id::text = $1
+		WHERE id = $1
 		  AND (owner_id = $2 OR visibility IN ('household_view', 'household_edit'))
-	`, r.PathValue("id"), member.ID))
+	`, parsedID, member.ID))
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeJSONError(w, http.StatusNotFound, "note not found")
+		httpx.WriteError(w, http.StatusNotFound, "note not found")
 		return
 	}
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "database error")
+		httpx.WriteError(w, http.StatusInternalServerError, "database error")
 		return
 	}
 
 	slice := []Note{n}
 	h.enrichUsernames(r.Context(), slice)
-	writeJSON(w, http.StatusOK, map[string]any{"note": slice[0]})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"note": slice[0]})
 }
 
 // Update modifies the title and Markdown body of an editable Note.
@@ -374,7 +386,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 
 	if existing.OwnerID != member.ID && existing.Visibility == VisibilityHouseholdView {
 		h.recordSecurityDenial(r.Context(), member, existing, "edit_read_only")
-		writeJSONError(w, http.StatusForbidden, "note is read-only")
+		httpx.WriteError(w, http.StatusForbidden, "note is read-only")
 		return
 	}
 
@@ -382,12 +394,12 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	if input.Visibility != "" {
 		parsed, valid := parseVisibility(input.Visibility)
 		if !valid {
-			writeJSONError(w, http.StatusBadRequest, "invalid visibility")
+			httpx.WriteError(w, http.StatusBadRequest, "invalid visibility")
 			return
 		}
 		if parsed != existing.Visibility && !canManageVisibilityOrDelete(existing, member) {
 			h.recordSecurityDenial(r.Context(), member, existing, "change_visibility_forbidden")
-			writeJSONError(w, http.StatusForbidden, "only the owner or an admin can change visibility")
+			httpx.WriteError(w, http.StatusForbidden, "only the owner or an admin can change visibility")
 			return
 		}
 		nextVis = parsed
@@ -401,21 +413,21 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	_, err := h.pool.Exec(r.Context(), `
 		UPDATE notes
 		SET title = $1, body = $2, visibility = $3, tags = $4, last_edited_by = $5, last_edited_by_username = $6, updated_at = now()
-		WHERE id::text = $7
+		WHERE id = $7::uuid
 	`, input.Title, input.Body, string(nextVis), nextTags, member.ID, member.Username, existing.ID)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to update note")
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to update note")
 		return
 	}
 
 	updated, err := h.fetchNoteByID(r.Context(), existing.ID)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to load updated note")
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load updated note")
 		return
 	}
 
 	h.recordSharedAudit(r.Context(), member, "note.updated", updated, existing.Visibility, updated.Visibility)
-	writeJSON(w, http.StatusOK, map[string]any{"note": updated})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"note": updated})
 }
 
 func canManageVisibilityOrDelete(n Note, member auth.Member) bool {
@@ -436,12 +448,12 @@ func (h *Handler) ChangeVisibility(w http.ResponseWriter, r *http.Request) {
 		Visibility string `json:"visibility"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		httpx.WriteError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	vis, valid := parseVisibility(req.Visibility)
 	if !valid {
-		writeJSONError(w, http.StatusBadRequest, "invalid visibility")
+		httpx.WriteError(w, http.StatusBadRequest, "invalid visibility")
 		return
 	}
 
@@ -452,30 +464,30 @@ func (h *Handler) ChangeVisibility(w http.ResponseWriter, r *http.Request) {
 
 	if !canManageVisibilityOrDelete(existing, member) {
 		h.recordSecurityDenial(r.Context(), member, existing, "change_visibility_forbidden")
-		writeJSONError(w, http.StatusForbidden, "only the owner or an admin can change visibility")
+		httpx.WriteError(w, http.StatusForbidden, "only the owner or an admin can change visibility")
 		return
 	}
 
 	if _, err := h.pool.Exec(r.Context(), `
 		UPDATE notes
 		SET visibility = $1, last_edited_by = $2, last_edited_by_username = $3, updated_at = now()
-		WHERE id::text = $4
+		WHERE id = $4::uuid
 	`, string(vis), member.ID, member.Username, existing.ID); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to update visibility")
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to update visibility")
 		return
 	}
 
 	updated, err := h.fetchNoteByID(r.Context(), existing.ID)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to load updated note")
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to load updated note")
 		return
 	}
 
 	h.recordSharedAudit(r.Context(), member, "note.visibility_changed", updated, existing.Visibility, updated.Visibility)
-	writeJSON(w, http.StatusOK, map[string]any{"note": updated})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"note": updated})
 }
 
-// Delete removes a Note (allowed for the owner, or an Admin on Household-shared Notes).
+// Delete removes a Note (allowed for the owner, or an Admin on household_edit Notes).
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	member, ok := auth.RequireAuthenticated(w, r)
 	if !ok {
@@ -489,25 +501,15 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	if !canManageVisibilityOrDelete(existing, member) {
 		h.recordSecurityDenial(r.Context(), member, existing, "delete_forbidden")
-		writeJSONError(w, http.StatusForbidden, "only the owner or an admin can delete this note")
+		httpx.WriteError(w, http.StatusForbidden, "only the owner or an admin can delete this note")
 		return
 	}
 
-	if _, err := h.pool.Exec(r.Context(), `DELETE FROM notes WHERE id::text = $1`, existing.ID); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to delete note")
+	if _, err := h.pool.Exec(r.Context(), `DELETE FROM notes WHERE id = $1::uuid`, existing.ID); err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to delete note")
 		return
 	}
 
 	h.recordSharedAudit(r.Context(), member, "note.deleted", existing, existing.Visibility, "")
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func writeJSON(w http.ResponseWriter, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
-}
-
-func writeJSONError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
 }

@@ -1,10 +1,10 @@
 package auth
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
+	"github.com/garrett-buryska/ollin-notes/internal/httpx"
 	"github.com/google/uuid"
 )
 
@@ -31,17 +31,21 @@ func RequireAuthenticated(w http.ResponseWriter, r *http.Request) (Member, bool)
 	rawRole := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Ollin-Role")))
 
 	if id == "" || username == "" {
-		writeUnauthorized(w)
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
 		return Member{}, false
 	}
 	if _, err := uuid.Parse(id); err != nil {
-		writeUnauthorized(w)
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
 		return Member{}, false
 	}
 
-	role := RoleMember
-	if rawRole == string(RoleAdmin) {
-		role = RoleAdmin
+	var role Role
+	switch Role(rawRole) {
+	case RoleAdmin, RoleMember:
+		role = Role(rawRole)
+	default:
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return Member{}, false
 	}
 
 	return Member{
@@ -49,10 +53,4 @@ func RequireAuthenticated(w http.ResponseWriter, r *http.Request) (Member, bool)
 		Username: username,
 		Role:     role,
 	}, true
-}
-
-func writeUnauthorized(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusUnauthorized)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
 }

@@ -71,6 +71,7 @@ func (c *Client) ListMembers(ctx context.Context) ([]Member, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		return nil, fmt.Errorf("fetch members: status %d", resp.StatusCode)
 	}
 
@@ -127,6 +128,7 @@ func (c *Client) RecordAudit(ctx context.Context, input AuditInput) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		return fmt.Errorf("post audit entry: status %d", resp.StatusCode)
 	}
 	return nil

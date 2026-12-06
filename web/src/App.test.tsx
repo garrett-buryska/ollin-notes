@@ -9,7 +9,7 @@ describe("App", () => {
 
   it("loads /api/me and /api/members and renders NotesView", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : input.toString();
       if (url === "/api/me") {
         return new Response(
           JSON.stringify({ member: { id: "m1", username: "alice", role: "member" } }),

@@ -2,7 +2,7 @@
 FROM node:22-alpine AS web-builder
 WORKDIR /src/web
 
-COPY web/package.json web/package-lock.json* ./
+COPY web/package.json web/package-lock.json ./
 RUN npm ci
 
 COPY web/ ./

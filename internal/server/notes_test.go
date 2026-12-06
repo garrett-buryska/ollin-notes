@@ -183,6 +183,16 @@ func TestHealthAndHeaderAuth(t *testing.T) {
 		t.Fatalf("GET /api/me with invalid UUID = %d, want 401", badIDRec.Code)
 	}
 
+	// Invalid role in X-Ollin-Role -> 401.
+	badRoleRec := doReq(t, h, http.MethodGet, "/api/me", map[string]string{
+		"X-Ollin-Member-ID": aliceID,
+		"X-Ollin-Username":  "alice",
+		"X-Ollin-Role":      "superuser",
+	}, "")
+	if badRoleRec.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /api/me with invalid role = %d, want 401", badRoleRec.Code)
+	}
+
 	// Valid headers -> 200 with member identity.
 	meRec := doReq(t, h, http.MethodGet, "/api/me", aliceHeaders(), "")
 	if meRec.Code != http.StatusOK {

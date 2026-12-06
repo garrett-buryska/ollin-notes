@@ -68,6 +68,19 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		if err != nil {
 			return fmt.Errorf("begin migration %s: %w", version, err)
 		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('ollin_notes_migrations'))`); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("lock migration %s: %w", version, err)
+		}
+		var alreadyApplied bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)`, version).Scan(&alreadyApplied); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("recheck migration %s: %w", version, err)
+		}
+		if alreadyApplied {
+			_ = tx.Rollback(ctx)
+			continue
+		}
 		if _, err := tx.Exec(ctx, string(sqlBytes)); err != nil {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("exec migration %s: %w", version, err)
