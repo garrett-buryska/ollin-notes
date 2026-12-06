@@ -348,3 +348,31 @@ func TestNotesCRUDPermissionsSharingSearchAndAudit(t *testing.T) {
 		t.Fatalf("expected note.deleted by admin, got %+v", last)
 	}
 }
+
+func TestManifestAndIcon(t *testing.T) {
+	raw, err := os.ReadFile("../../ollin-app.json")
+	if err != nil {
+		t.Fatalf("read ollin-app.json: %v", err)
+	}
+	var manifest struct {
+		Icon string `json:"icon"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("unmarshal ollin-app.json: %v", err)
+	}
+	if manifest.Icon != "/icon.svg" {
+		t.Fatalf("manifest.Icon = %q, want /icon.svg", manifest.Icon)
+	}
+
+	h := server.New(nil, nil)
+	rec := doReq(t, h, http.MethodGet, manifest.Icon, nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s status = %d, want 200", manifest.Icon, rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "image/svg+xml") {
+		t.Fatalf("GET %s Content-Type = %q, want image/svg+xml", manifest.Icon, ct)
+	}
+	if !strings.Contains(rec.Body.String(), "<svg") {
+		t.Fatalf("GET %s body does not contain <svg", manifest.Icon)
+	}
+}
