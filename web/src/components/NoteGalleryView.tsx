@@ -1,3 +1,4 @@
+import { parseCanvasScene } from "../lib/canvasScene";
 import type { Note, Notebook } from "./NotesView";
 
 interface NoteGalleryViewProps {
@@ -19,16 +20,10 @@ function stripMarkdown(md: string): string {
 
 function summarizeNoteBody(note: Note): string {
   if (note.kind === "canvas") {
-    if (note.body.trim().startsWith("{")) {
-      try {
-        const parsed = JSON.parse(note.body) as { elements?: Array<{ isDeleted?: boolean }> };
-        if (Array.isArray(parsed.elements)) {
-          const count = parsed.elements.filter((el) => !el.isDeleted).length;
-          return count === 1 ? "Spatial canvas · 1 element" : `Spatial canvas · ${count} elements`;
-        }
-      } catch {
-        // Fallback label
-      }
+    const scene = parseCanvasScene(note.body, "");
+    if (scene.elements.length > 0) {
+      const count = scene.elements.filter((el) => !el.isDeleted).length;
+      return count === 1 ? "Spatial canvas · 1 element" : `Spatial canvas · ${count} elements`;
     }
     return "Spatial canvas";
   }

@@ -39,8 +39,8 @@ func TestCanvasNoteCreateUpdateAndReload(t *testing.T) {
 		t.Fatalf("created body = %q, want %q", created.Note.Body, initialScene)
 	}
 
-	// Simulate auto-save update with a freehand element and an embedded Note card.
-	updatedScene := `{"type":"excalidraw","version":2,"source":"ollin-notes","elements":[{"id":"rect-1","type":"rectangle","x":120,"y":80,"width":240,"height":120,"customData":{"type":"ollin-note-card","ollinNoteId":"note-target-1","ollinNoteTitle":"Design Spec","ollinNoteKind":"document"}}],"appState":{"viewBackgroundColor":"#16181d"},"files":{}}`
+	// Simulate auto-save update with a freehand element and an embedded Note.
+	updatedScene := `{"type":"excalidraw","version":2,"source":"ollin-notes","elements":[{"id":"rect-1","type":"rectangle","x":120,"y":80,"width":240,"height":120,"customData":{"type":"ollin-note-embed","ollinNoteId":"note-target-1","ollinNoteTitle":"Design Spec","ollinNoteKind":"document"}}],"appState":{"viewBackgroundColor":"#16181d"},"files":{}}`
 	updatePayload, err := json.Marshal(map[string]any{
 		"title": "System Architecture",
 		"body":  updatedScene,
@@ -70,8 +70,8 @@ func TestCanvasNoteCreateUpdateAndReload(t *testing.T) {
 	if reloaded.Note.Body != updatedScene {
 		t.Fatalf("reloaded body = %q, want %q", reloaded.Note.Body, updatedScene)
 	}
-	if !strings.Contains(reloaded.Note.Body, "ollin-note-card") {
-		t.Fatalf("expected embedded note card metadata in reloaded body: %s", reloaded.Note.Body)
+	if !strings.Contains(reloaded.Note.Body, "ollin-note-embed") {
+		t.Fatalf("expected embedded note metadata in reloaded body: %s", reloaded.Note.Body)
 	}
 	if len(reloaded.Note.Tags) != 1 || reloaded.Note.Tags[0] != "architecture" {
 		t.Fatalf("unexpected tags after canvas JSON save: %v", reloaded.Note.Tags)

@@ -1,40 +1,28 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import "@excalidraw/excalidraw/index.css";
-import { CURATED_THEMES, isDarkTheme, type AppearanceProfile } from "../lib/appearance";
+import type { AppearanceProfile } from "../lib/appearance";
+import {
+  createEmbeddedNoteElements,
+  extractEmbeddedNotes,
+  isEmbeddedNoteElement,
+  parseCanvasScene,
+  resolveCanvasBackground,
+  resolveCanvasDark,
+  serializeCanvasScene,
+  type CanvasSceneElement,
+  type EmbeddedNoteData,
+} from "../lib/canvasScene";
 import type { Note } from "./NotesView";
 
 const LazyExcalidraw = lazy(() =>
   import("@excalidraw/excalidraw").then((mod) => ({ default: mod.Excalidraw })),
 );
 
-export interface EmbeddedNoteCardData {
-  type: "ollin-note-card";
-  ollinNoteId: string;
-  ollinNoteTitle: string;
-  ollinNoteKind?: string;
-}
-
-export interface CanvasSceneElement {
-  id: string;
-  type: string;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  text?: string;
-  isDeleted?: boolean;
-  customData?: EmbeddedNoteCardData | Record<string, unknown>;
-  [key: string]: unknown;
-}
-
-export interface CanvasSceneData {
-  type: "excalidraw";
-  version: number;
-  source: string;
-  elements: CanvasSceneElement[];
-  appState: Record<string, unknown>;
-  files: Record<string, unknown>;
-}
+const SURFACE_STYLE: CSSProperties = {
+  borderColor: "var(--ollin-border, #d6d3d1)",
+  backgroundColor: "var(--ollin-surface, #fffdf8)",
+  color: "var(--ollin-ink, #231f1b)",
+};
 
 interface CanvasEditorProps {
   value: string;
@@ -44,178 +32,6 @@ interface CanvasEditorProps {
   appearance: AppearanceProfile;
   availableNotes?: Note[];
   onOpenNote?: (noteId: string) => void;
-}
-
-export function resolveCanvasBackground(appearance: AppearanceProfile): string {
-  if (appearance.custom_tokens?.canvas) {
-    return appearance.custom_tokens.canvas;
-  }
-  const meta = CURATED_THEMES.find((t) => t.id === appearance.theme_id);
-  if (meta) {
-    return meta.swatches.canvas;
-  }
-  return isDarkTheme(appearance.theme_id) ? "#16181d" : "#faf7f0";
-}
-
-function isHexDark(hex: string): boolean {
-  const clean = hex.trim().replace(/^#/, "");
-  if (clean.length !== 6) return false;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return false;
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance < 0.5;
-}
-
-export function resolveCanvasDark(appearance: AppearanceProfile): boolean {
-  if (appearance.theme_id === "custom" && appearance.custom_tokens?.canvas) {
-    return isHexDark(appearance.custom_tokens.canvas);
-  }
-  return isDarkTheme(appearance.theme_id);
-}
-
-export function parseCanvasScene(raw: string, defaultBg: string): CanvasSceneData {
-  if (raw && raw.trim().startsWith("{")) {
-    try {
-      const parsed = JSON.parse(raw) as Partial<CanvasSceneData>;
-      if (Array.isArray(parsed.elements)) {
-        return {
-          type: "excalidraw",
-          version: 2,
-          source: "ollin-notes",
-          elements: parsed.elements,
-          appState: {
-            viewBackgroundColor: defaultBg,
-            ...(parsed.appState ?? {}),
-          },
-          files: parsed.files ?? {},
-        };
-      }
-    } catch {
-      // Fallback to empty scene if raw body is not valid scene JSON.
-    }
-  }
-  return {
-    type: "excalidraw",
-    version: 2,
-    source: "ollin-notes",
-    elements: [],
-    appState: { viewBackgroundColor: defaultBg },
-    files: {},
-  };
-}
-
-export function serializeCanvasScene(
-  elements: readonly CanvasSceneElement[],
-  appState: Record<string, unknown>,
-  files: Record<string, unknown>,
-): string {
-  const activeElements = elements.filter((el) => !el.isDeleted);
-  return JSON.stringify({
-    type: "excalidraw",
-    version: 2,
-    source: "ollin-notes",
-    elements: activeElements,
-    appState: {
-      viewBackgroundColor: appState.viewBackgroundColor,
-      gridSize: appState.gridSize ?? null,
-    },
-    files: files ?? {},
-  });
-}
-
-function isEmbeddedNoteCard(customData: unknown): customData is EmbeddedNoteCardData {
-  if (!customData || typeof customData !== "object") return false;
-  const cd = customData as Partial<EmbeddedNoteCardData>;
-  return cd.type === "ollin-note-card" && typeof cd.ollinNoteId === "string" && cd.ollinNoteId.length > 0;
-}
-
-export function extractEmbeddedNoteCards(elements: readonly CanvasSceneElement[]): EmbeddedNoteCardData[] {
-  const seen = new Set<string>();
-  const cards: EmbeddedNoteCardData[] = [];
-  for (const el of elements) {
-    if (el.isDeleted) continue;
-    if (isEmbeddedNoteCard(el.customData) && !seen.has(el.customData.ollinNoteId)) {
-      seen.add(el.customData.ollinNoteId);
-      cards.push(el.customData);
-    }
-  }
-  return cards;
-}
-
-function createEmbeddedNoteCardElements(
-  targetNote: Note,
-  existingCount: number,
-  dark: boolean,
-): CanvasSceneElement[] {
-  const uid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const groupId = `ollin-card-group-${uid}`;
-  const x = 120 + (existingCount % 4) * 260;
-  const y = 100 + Math.floor(existingCount / 4) * 160;
-  const customData: EmbeddedNoteCardData = {
-    type: "ollin-note-card",
-    ollinNoteId: targetNote.id,
-    ollinNoteTitle: targetNote.title,
-    ollinNoteKind: targetNote.kind ?? "document",
-  };
-  const strokeColor = dark ? "#d4a373" : "#8c4a2f";
-  const backgroundColor = dark ? "#1e2128" : "#fffdf8";
-  const textColor = dark ? "#eae6df" : "#231f1b";
-  const kindLabel = (targetNote.kind ?? "document").toUpperCase();
-
-  return [
-    {
-      id: `ollin-card-rect-${uid}`,
-      type: "rectangle",
-      x,
-      y,
-      width: 240,
-      height: 110,
-      angle: 0,
-      strokeColor,
-      backgroundColor,
-      fillStyle: "solid",
-      strokeWidth: 2,
-      strokeStyle: "solid",
-      roughness: 0,
-      opacity: 100,
-      groupIds: [groupId],
-      roundness: { type: 3 },
-      seed: Math.floor(Math.random() * 1_000_000),
-      version: 1,
-      versionNonce: 1,
-      isDeleted: false,
-      customData,
-    },
-    {
-      id: `ollin-card-text-${uid}`,
-      type: "text",
-      x: x + 16,
-      y: y + 18,
-      width: 208,
-      height: 74,
-      angle: 0,
-      strokeColor: textColor,
-      backgroundColor: "transparent",
-      fillStyle: "solid",
-      strokeWidth: 1,
-      strokeStyle: "solid",
-      roughness: 0,
-      opacity: 100,
-      groupIds: [groupId],
-      text: `[${kindLabel}]\n${targetNote.title}`,
-      fontSize: 16,
-      fontFamily: 1,
-      textAlign: "left",
-      verticalAlign: "top",
-      seed: Math.floor(Math.random() * 1_000_000),
-      version: 1,
-      versionNonce: 1,
-      isDeleted: false,
-      customData,
-    },
-  ];
 }
 
 export function CanvasEditor({
@@ -240,13 +56,17 @@ export function CanvasEditor({
   const [sceneElements, setSceneElements] = useState<readonly CanvasSceneElement[]>(initialScene.elements);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
-  const [inspectedCard, setInspectedCard] = useState<EmbeddedNoteCardData | null>(null);
+  const [inspectedNote, setInspectedNote] = useState<EmbeddedNoteData | null>(null);
 
   const lastSerializedRef = useRef<string>(
     serializeCanvasScene(initialScene.elements, initialScene.appState, initialScene.files),
   );
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [excalidrawAPI, setExcalidrawAPI] = useState<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const handleExcalidrawAPI = useCallback((api: any) => {
+    setExcalidrawAPI(api);
+  }, []);
 
   useEffect(() => {
     const parsed = parseCanvasScene(value, themeBg);
@@ -260,6 +80,32 @@ export function CanvasEditor({
       appState: { viewBackgroundColor: themeBg },
     });
   }, [excalidrawAPI, themeBg]);
+
+  useEffect(() => {
+    if (!excalidrawAPI?.getSceneElements || !excalidrawAPI?.updateScene) return;
+    const current = excalidrawAPI.getSceneElements() as CanvasSceneElement[];
+    let changed = false;
+    const synced = current.map((el) => {
+      if (el.type !== "text" || !isEmbeddedNoteElement(el.customData)) return el;
+      const live = availableNotes.find((n) => n.id === el.customData?.ollinNoteId);
+      if (!live) return el;
+      const nextText = `[${(live.kind ?? "document").toUpperCase()}]\n${live.title}`;
+      if (el.text === nextText) return el;
+      changed = true;
+      return {
+        ...el,
+        text: nextText,
+        customData: {
+          ...el.customData,
+          ollinNoteTitle: live.title,
+          ollinNoteKind: live.kind ?? "document",
+        },
+      };
+    });
+    if (changed) {
+      excalidrawAPI.updateScene({ elements: synced });
+    }
+  }, [availableNotes, excalidrawAPI]);
 
   const handleSceneChange = useCallback(
     (
@@ -277,7 +123,7 @@ export function CanvasEditor({
     [onChange, readOnly],
   );
 
-  const embeddedCards = useMemo(() => extractEmbeddedNoteCards(sceneElements), [sceneElements]);
+  const embeddedNotes = useMemo(() => extractEmbeddedNotes(sceneElements), [sceneElements]);
 
   const embeddableNotes = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
@@ -298,7 +144,7 @@ export function CanvasEditor({
       ? excalidrawAPI.getFiles()
       : {};
 
-    const newEls = createEmbeddedNoteCardElements(targetNote, embeddedCards.length, dark);
+    const newEls = createEmbeddedNoteElements(targetNote, embeddedNotes.length, dark);
     const nextElements = [...currentElements, ...newEls];
 
     if (excalidrawAPI?.updateScene) {
@@ -314,16 +160,16 @@ export function CanvasEditor({
     const appState = excalidrawAPI.getAppState() as { selectedElementIds?: Record<string, boolean> };
     const selectedIds = appState.selectedElementIds ?? {};
     const elements = excalidrawAPI.getSceneElements() as CanvasSceneElement[];
-    const selectedCard = elements.find(
-      (el) => selectedIds[el.id] && isEmbeddedNoteCard(el.customData),
+    const selectedEmbed = elements.find(
+      (el) => selectedIds[el.id] && isEmbeddedNoteElement(el.customData),
     );
-    if (selectedCard && isEmbeddedNoteCard(selectedCard.customData)) {
-      setInspectedCard(selectedCard.customData);
+    if (selectedEmbed && isEmbeddedNoteElement(selectedEmbed.customData)) {
+      setInspectedNote(selectedEmbed.customData);
     }
   }
 
-  const inspectedLiveNote = inspectedCard
-    ? availableNotes.find((n) => n.id === inspectedCard.ollinNoteId) ?? null
+  const inspectedLiveNote = inspectedNote
+    ? availableNotes.find((n) => n.id === inspectedNote.ollinNoteId) ?? null
     : null;
 
   return (
@@ -337,11 +183,7 @@ export function CanvasEditor({
       <div
         aria-label="Canvas toolbar"
         className="relative flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs"
-        style={{
-          borderColor: "var(--ollin-border, #d6d3d1)",
-          backgroundColor: "var(--ollin-surface, #fffdf8)",
-          color: "var(--ollin-ink, #231f1b)",
-        }}
+        style={SURFACE_STYLE}
       >
         <div className="flex items-center gap-2">
           <span className="font-medium">Spatial Canvas</span>
@@ -356,11 +198,7 @@ export function CanvasEditor({
               type="button"
               onClick={() => setPickerOpen((prev) => !prev)}
               className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:opacity-80"
-              style={{
-                borderColor: "var(--ollin-border, #d6d3d1)",
-                backgroundColor: "var(--ollin-surface, #fffdf8)",
-                color: "var(--ollin-ink, #231f1b)",
-              }}
+              style={SURFACE_STYLE}
             >
               Embed Note
             </button>
@@ -370,11 +208,7 @@ export function CanvasEditor({
                 role="dialog"
                 aria-label="Choose note to embed"
                 className="absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border p-2 shadow-lg"
-                style={{
-                  borderColor: "var(--ollin-border, #d6d3d1)",
-                  backgroundColor: "var(--ollin-surface, #fffdf8)",
-                  color: "var(--ollin-ink, #231f1b)",
-                }}
+                style={SURFACE_STYLE}
               >
                 <input
                   type="text"
@@ -415,14 +249,11 @@ export function CanvasEditor({
         )}
       </div>
 
-      {embeddedCards.length > 0 && (
+      {embeddedNotes.length > 0 && (
         <div
           aria-label="Embedded notes on canvas"
           className="flex flex-wrap items-center gap-2 border-b px-3 py-2"
-          style={{
-            borderColor: "var(--ollin-border, #d6d3d1)",
-            backgroundColor: "var(--ollin-surface, #fffdf8)",
-          }}
+          style={SURFACE_STYLE}
         >
           <span
             className="text-[11px] font-semibold uppercase tracking-wider"
@@ -430,18 +261,18 @@ export function CanvasEditor({
           >
             Embedded Notes:
           </span>
-          {embeddedCards.map((card) => {
-            const liveNote = availableNotes.find((n) => n.id === card.ollinNoteId);
-            const displayTitle = liveNote?.title ?? card.ollinNoteTitle;
-            const displayKind = liveNote?.kind ?? card.ollinNoteKind ?? "document";
+          {embeddedNotes.map((item) => {
+            const liveNote = availableNotes.find((n) => n.id === item.ollinNoteId);
+            const displayTitle = liveNote?.title ?? item.ollinNoteTitle;
+            const displayKind = liveNote?.kind ?? item.ollinNoteKind ?? "document";
             const snippet = liveNote?.body
               ? liveNote.body.replace(/\s+/g, " ").trim().slice(0, 60)
               : "";
             return (
               <div
-                key={card.ollinNoteId}
-                data-testid={`embedded-note-card-${card.ollinNoteId}`}
-                onDoubleClick={() => setInspectedCard(card)}
+                key={item.ollinNoteId}
+                data-testid={`embedded-note-${item.ollinNoteId}`}
+                onDoubleClick={() => setInspectedNote(item)}
                 title="Double-click to inspect or open Note"
                 className="flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-xs transition-colors hover:opacity-85"
                 style={{
@@ -483,7 +314,7 @@ export function CanvasEditor({
         >
           <LazyExcalidraw
             key={noteId ?? "new-canvas"}
-            excalidrawAPI={(api) => setExcalidrawAPI(api)}
+            excalidrawAPI={handleExcalidrawAPI}
             theme={dark ? "dark" : "light"}
             viewModeEnabled={readOnly}
             initialData={{
@@ -502,36 +333,29 @@ export function CanvasEditor({
         </Suspense>
       </div>
 
-      {inspectedCard && (
+      {inspectedNote && (
         <div
           role="dialog"
           aria-label="Inspect embedded note"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
         >
-          <div
-            className="w-full max-w-md space-y-3 rounded-xl border p-5 shadow-xl"
-            style={{
-              borderColor: "var(--ollin-border, #d6d3d1)",
-              backgroundColor: "var(--ollin-surface, #fffdf8)",
-              color: "var(--ollin-ink, #231f1b)",
-            }}
-          >
+          <div className="w-full max-w-md space-y-3 rounded-xl border p-5 shadow-xl" style={SURFACE_STYLE}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span
                   className="text-[11px] font-semibold uppercase tracking-wider"
                   style={{ color: "var(--ollin-ink-muted, #6c645b)" }}
                 >
-                  {inspectedLiveNote?.kind ?? inspectedCard.ollinNoteKind ?? "document"}
+                  {inspectedLiveNote?.kind ?? inspectedNote.ollinNoteKind ?? "document"}
                 </span>
                 <h3 className="text-base font-semibold">
-                  {inspectedLiveNote?.title ?? inspectedCard.ollinNoteTitle}
+                  {inspectedLiveNote?.title ?? inspectedNote.ollinNoteTitle}
                 </h3>
               </div>
               <button
                 type="button"
                 aria-label="Close embedded note inspector"
-                onClick={() => setInspectedCard(null)}
+                onClick={() => setInspectedNote(null)}
                 className="rounded-lg border px-2 py-1 text-xs hover:opacity-80"
                 style={{ borderColor: "var(--ollin-border, #d6d3d1)" }}
               >
@@ -557,7 +381,7 @@ export function CanvasEditor({
                   type="button"
                   onClick={() => {
                     const targetId = inspectedLiveNote.id;
-                    setInspectedCard(null);
+                    setInspectedNote(null);
                     onOpenNote(targetId);
                   }}
                   className="rounded-lg px-3.5 py-1.5 text-xs font-medium"
