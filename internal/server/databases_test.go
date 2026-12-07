@@ -11,12 +11,14 @@ func TestDatabasesCRUDQueryAndPermissions(t *testing.T) {
 	_, handler := setupTestEnv(t)
 
 	aliceHeaders := map[string]string{
-		"X-Ollin-User-Id":   aliceID,
-		"X-Ollin-User-Role": "member",
+		"X-Ollin-Member-ID": aliceID,
+		"X-Ollin-Username":  "alice",
+		"X-Ollin-Role":      "member",
 	}
 	bobHeaders := map[string]string{
-		"X-Ollin-User-Id":   bobID,
-		"X-Ollin-User-Role": "member",
+		"X-Ollin-Member-ID": bobID,
+		"X-Ollin-Username":  "bob",
+		"X-Ollin-Role":      "member",
 	}
 
 	// 1. Alice creates a target Projects Database Note (for Relation) and a Tasks Database Note.
