@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 export interface WikiLinkCandidate {
   id: string;
   title: string;
-  space?: string;
 }
 
 interface WikiLinkMenuProps {

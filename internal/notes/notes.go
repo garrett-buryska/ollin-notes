@@ -616,6 +616,8 @@ func (h *Handler) ChangeVisibility(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.resolveDanglingLinksToNote(r.Context(), existing.ID, existing.Title, member.ID)
+
 	updated, err := h.fetchNoteByID(r.Context(), existing.ID)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to load updated note")

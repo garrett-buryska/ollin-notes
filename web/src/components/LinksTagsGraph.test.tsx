@@ -260,4 +260,64 @@ describe("Hierarchical Tags, Wiki-links, Backlinks & Graph View", () => {
       expect(screen.getByLabelText(/note title/i)).toHaveValue("Beta Note");
     });
   });
+
+  it("opens Wiki-link autocomplete when typing [[ in the editor and inserts the selected Note", async () => {
+    const noteA = {
+      id: "note-a",
+      owner_id: "m-1",
+      title: "Daily Journal",
+      body: "",
+      kind: "document",
+      space: "private",
+      visibility: "private",
+      tags: [],
+      created_at: "2026-12-06T10:00:00Z",
+      updated_at: "2026-12-06T10:00:00Z",
+    };
+    const noteB = {
+      id: "note-b",
+      owner_id: "m-1",
+      title: "Reading List",
+      body: "Books",
+      kind: "document",
+      space: "private",
+      visibility: "private",
+      tags: [],
+      created_at: "2026-12-06T10:05:00Z",
+      updated_at: "2026-12-06T10:05:00Z",
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/notes") {
+        return new Response(JSON.stringify({ notes: [noteA, noteB] }), { status: 200 });
+      }
+      if (url === "/api/notebooks") {
+        return new Response(JSON.stringify({ notebooks: [] }), { status: 200 });
+      }
+      if (url.endsWith("/backlinks")) {
+        return new Response(JSON.stringify({ backlinks: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<NotesView />);
+
+    expect(await screen.findByLabelText(/note title/i)).toHaveValue("Daily Journal");
+
+    const editorEl = document.querySelector(".ProseMirror") as HTMLElement;
+    expect(editorEl).toBeTruthy();
+    await user.click(editorEl);
+    await user.keyboard("[[[[Read");
+
+    const listbox = await screen.findByRole("listbox", { name: /wiki-link suggestions/i });
+    expect(listbox).toBeInTheDocument();
+
+    const option = screen.getByRole("option", { name: /Reading List/i });
+    await user.pointer({ target: option, keys: "[MouseLeft]" });
+
+    expect(await screen.findByRole("button", { name: /\[\[Reading List\]\]/i })).toBeInTheDocument();
+  });
 });

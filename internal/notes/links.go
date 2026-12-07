@@ -86,6 +86,29 @@ func mergeTagsForSave(existingTags []string, existingBody string, inputTags []st
 	return normalizeTags(combined)
 }
 
+func (h *Handler) resolveDanglingLinksToNote(ctx context.Context, targetID, targetTitle, actorID string) {
+	if strings.TrimSpace(targetTitle) == "" {
+		return
+	}
+	_, _ = h.pool.Exec(ctx, `
+		UPDATE note_links nl
+		SET target_note_id = $1::uuid
+		FROM notes src
+		WHERE nl.source_note_id = src.id
+		  AND nl.target_note_id IS NULL
+		  AND LOWER(nl.target_title) = LOWER($2)
+		  AND src.deleted_at IS NULL
+		  AND (
+		      src.owner_id = $3
+		      OR EXISTS (
+		          SELECT 1 FROM notes tgt
+		          WHERE tgt.id = $1::uuid
+		            AND tgt.visibility IN ('household_view', 'household_edit')
+		      )
+		  )
+	`, targetID, targetTitle, actorID)
+}
+
 func (h *Handler) syncNoteLinks(ctx context.Context, sourceID, sourceTitle, body string, member auth.Member) error {
 	if _, err := h.pool.Exec(ctx, `DELETE FROM note_links WHERE source_note_id = $1::uuid`, sourceID); err != nil {
 		return err
@@ -117,25 +140,7 @@ func (h *Handler) syncNoteLinks(ctx context.Context, sourceID, sourceTitle, body
 	}
 
 	// Resolve any dangling links in accessible notes that point to this note's title.
-	if strings.TrimSpace(sourceTitle) != "" {
-		_, _ = h.pool.Exec(ctx, `
-			UPDATE note_links nl
-			SET target_note_id = $1::uuid
-			FROM notes src
-			WHERE nl.source_note_id = src.id
-			  AND nl.target_note_id IS NULL
-			  AND LOWER(nl.target_title) = LOWER($2)
-			  AND src.deleted_at IS NULL
-			  AND (
-			      src.owner_id = $3
-			      OR EXISTS (
-			          SELECT 1 FROM notes tgt
-			          WHERE tgt.id = $1::uuid
-			            AND tgt.visibility IN ('household_view', 'household_edit')
-			      )
-			  )
-		`, sourceID, sourceTitle, member.ID)
-	}
+	h.resolveDanglingLinksToNote(ctx, sourceID, sourceTitle, member.ID)
 
 	return nil
 }

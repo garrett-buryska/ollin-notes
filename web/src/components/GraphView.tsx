@@ -9,12 +9,14 @@ import {
 } from "d3-force";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { NoteKind, NoteSpace, NoteVisibility } from "./NotesView";
+
 export interface GraphNodeData extends SimulationNodeDatum {
   id: string;
   title: string;
-  kind: string;
-  space: string;
-  visibility: string;
+  kind: NoteKind;
+  space: NoteSpace;
+  visibility: NoteVisibility;
   tags: string[];
   link_count: number;
 }
@@ -56,7 +58,7 @@ export function GraphView({
   onClose,
 }: GraphViewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [spaceFilter, setSpaceFilter] = useState("");
+  const [spaceFilter, setSpaceFilter] = useState<"" | NoteSpace>("");
   const [tagFilter, setTagFilter] = useState("");
   const [nodes, setNodes] = useState<GraphNodeData[]>([]);
   const [edges, setEdges] = useState<GraphEdgeData[]>([]);
@@ -211,9 +213,11 @@ export function GraphView({
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
     const { x: tx, y: ty, scale } = transformRef.current;
-    const gx = (clientX - rect.left - tx) / scale;
-    const gy = (clientY - rect.top - ty) / scale;
+    const gx = ((clientX - rect.left) * scaleX - tx) / scale;
+    const gy = ((clientY - rect.top) * scaleY - ty) / scale;
 
     for (const node of simNodesRef.current) {
       if (node.x == null || node.y == null) continue;
@@ -259,7 +263,7 @@ export function GraphView({
           <select
             aria-label="Filter graph by space"
             value={spaceFilter}
-            onChange={(e) => setSpaceFilter(e.target.value)}
+            onChange={(e) => setSpaceFilter(e.target.value as "" | NoteSpace)}
             className="rounded-lg border px-2.5 py-1 text-xs"
             style={{
               borderColor: "var(--ollin-border)",

@@ -470,6 +470,20 @@ export function NotesView({
 
     setError(null);
     try {
+      // Check unfiltered accessible notes in case a tag/search filter hid the target.
+      const listRes = await fetch("/api/notes", { credentials: "same-origin" });
+      if (listRes && listRes.ok) {
+        const listData = (await listRes.json()) as { notes?: Note[] };
+        const remoteMatch = (listData.notes ?? []).find(
+          (n) => n.title.trim().toLowerCase() === trimmed.toLowerCase(),
+        );
+        if (remoteMatch) {
+          setNotes(listData.notes ?? []);
+          selectNote(remoteMatch);
+          return;
+        }
+      }
+
       const res = await fetch("/api/notes", {
         method: "POST",
         credentials: "same-origin",
