@@ -1,6 +1,21 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  applyAppearanceToDocument,
+  DEFAULT_APPEARANCE,
+  loadAppearanceFromStorage,
+  saveAppearanceToStorage,
+  WORKSPACE_LAYOUTS,
+  type AppearanceProfile,
+  type LayoutState,
+  type WorkspaceLayout,
+} from "../lib/appearance";
 import { NoteEditor } from "./NoteEditor";
+import { NoteGalleryView } from "./NoteGalleryView";
+import { NoteInspectorPane } from "./NoteInspectorPane";
 import { NotesSidebar } from "./NotesSidebar";
+import { SplitNotePane } from "./SplitNotePane";
+import { SplitTabsBar } from "./SplitTabsBar";
+import { WorkspaceLayoutBar } from "./WorkspaceLayoutBar";
 
 export type NoteVisibility = "private" | "household_view" | "household_edit";
 export type NoteKind = "document" | "database" | "canvas";
@@ -41,6 +56,8 @@ export interface Note {
 interface NotesViewProps {
   currentMemberId?: string;
   currentMemberRole?: "admin" | "member";
+  appearance?: AppearanceProfile;
+  onAppearanceChange?: (next: AppearanceProfile) => void;
   onBack?: () => void;
 }
 
@@ -59,7 +76,58 @@ function normalizeTag(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesViewProps) {
+export function NotesView({
+  currentMemberId,
+  currentMemberRole,
+  appearance,
+  onAppearanceChange,
+  onBack,
+}: NotesViewProps) {
+  const [internalAppearance, setInternalAppearance] = useState<AppearanceProfile>(
+    () => loadAppearanceFromStorage() ?? DEFAULT_APPEARANCE,
+  );
+  const activeAppearance = appearance ?? internalAppearance;
+  const activeAppearanceRef = useRef(activeAppearance);
+  activeAppearanceRef.current = activeAppearance;
+
+  const commitAppearance = useCallback(
+    (next: AppearanceProfile) => {
+      if (onAppearanceChange) {
+        onAppearanceChange(next);
+        return;
+      }
+      setInternalAppearance(next);
+      applyAppearanceToDocument(next);
+      saveAppearanceToStorage(next);
+      void fetch("/api/appearance", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          theme_id: next.theme_id,
+          custom_tokens: next.custom_tokens,
+          paper_texture: next.paper_texture,
+          corner_radius: next.corner_radius,
+          font_pairing: next.font_pairing,
+          font_size_px: next.font_size_px,
+          line_height: next.line_height,
+          page_width: next.page_width,
+          workspace_layout: next.workspace_layout,
+          layout_state: next.layout_state,
+        }),
+      }).catch(() => {});
+    },
+    [onAppearanceChange],
+  );
+
+  const workspaceLayout = activeAppearance.workspace_layout;
+  const layoutState = activeAppearance.layout_state ?? {};
+  const sidebarCollapsed = Boolean(layoutState.sidebar_collapsed);
+  const inspectorOpen = layoutState.inspector_open ?? true;
+
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [galleryEditing, setGalleryEditing] = useState(false);
+
   const [notes, setNotes] = useState<Note[]>([]);
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [loading, setLoading] = useState(true);
@@ -136,7 +204,9 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
         return Array.from(next).sort();
       });
       if (data.notes.length > 0) {
-        applySelectedNote(data.notes[0]);
+        const preferredId = activeAppearanceRef.current.layout_state?.active_tab;
+        const preferred = preferredId ? data.notes.find((n) => n.id === preferredId) : undefined;
+        applySelectedNote(preferred ?? data.notes[0]);
       } else {
         setSelectedId(null);
         if (!q.trim() && !tag.trim()) {
@@ -189,10 +259,129 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
     return Array.from(set).sort();
   }, [knownTags, notes, activeTag]);
 
+  const updateLayoutState = useCallback(
+    (patch: Partial<LayoutState>) => {
+      const curr = activeAppearanceRef.current;
+      commitAppearance({
+        ...curr,
+        layout_state: {
+          ...(curr.layout_state ?? {}),
+          ...patch,
+        },
+      });
+    },
+    [commitAppearance],
+  );
+
+  const handleSelectLayout = useCallback(
+    (nextLayout: WorkspaceLayout) => {
+      const curr = activeAppearanceRef.current;
+      const prevState = curr.layout_state ?? {};
+      let nextTabs = prevState.open_tabs ?? [];
+      let nextActive = prevState.active_tab ?? "";
+      if (nextLayout === "split-tabs" && selectedId) {
+        if (!nextTabs.includes(selectedId)) {
+          nextTabs = [...nextTabs, selectedId];
+        }
+        nextActive = selectedId;
+      }
+      if (nextLayout === "card-gallery") {
+        setGalleryEditing(false);
+      }
+      commitAppearance({
+        ...curr,
+        workspace_layout: nextLayout,
+        layout_state: {
+          ...prevState,
+          open_tabs: nextTabs,
+          active_tab: nextActive,
+        },
+      });
+    },
+    [commitAppearance, selectedId],
+  );
+
+  const handleCycleLayout = useCallback(() => {
+    const idx = WORKSPACE_LAYOUTS.findIndex((l) => l.id === workspaceLayout);
+    const next = WORKSPACE_LAYOUTS[(idx + 1) % WORKSPACE_LAYOUTS.length];
+    handleSelectLayout(next.id);
+  }, [workspaceLayout, handleSelectLayout]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const keyMap: Record<string, WorkspaceLayout> = {
+        "1": "atelier-3pane",
+        "2": "focus-zen",
+        "3": "split-tabs",
+        "4": "card-gallery",
+      };
+      const targetLayout = keyMap[e.key];
+      if (targetLayout) {
+        e.preventDefault();
+        handleSelectLayout(targetLayout);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleSelectLayout]);
+
   function selectNote(note: Note) {
     applySelectedNote(note);
+    setMobileDrawerOpen(false);
     setError(null);
     setStatusMessage(null);
+    if (workspaceLayout === "card-gallery") {
+      setGalleryEditing(true);
+    }
+    if (workspaceLayout === "split-tabs") {
+      const existingTabs = layoutState.open_tabs ?? [];
+      const nextTabs = existingTabs.includes(note.id) ? existingTabs : [...existingTabs, note.id];
+      if (nextTabs.length !== existingTabs.length || layoutState.active_tab !== note.id) {
+        updateLayoutState({ open_tabs: nextTabs, active_tab: note.id });
+      }
+    }
+  }
+
+  function handleCloseTab(noteId: string) {
+    const existingTabs = layoutState.open_tabs ?? [];
+    const nextTabs = existingTabs.filter((id) => id !== noteId);
+    const nextSplit = layoutState.split_note_id === noteId ? "" : layoutState.split_note_id ?? "";
+    let nextActive = layoutState.active_tab ?? "";
+    if (selectedId === noteId) {
+      const fallbackId = nextTabs[nextTabs.length - 1] ?? "";
+      const fallbackNote = notes.find((n) => n.id === fallbackId);
+      if (fallbackNote) {
+        applySelectedNote(fallbackNote);
+        nextActive = fallbackNote.id;
+      } else {
+        setSelectedId(null);
+        setIsCreating(false);
+        nextActive = "";
+      }
+    }
+    updateLayoutState({
+      open_tabs: nextTabs,
+      active_tab: nextActive,
+      split_note_id: nextSplit,
+    });
+  }
+
+  function handleToggleSplit(noteId: string) {
+    const currentSplit = layoutState.split_note_id ?? "";
+    updateLayoutState({
+      split_note_id: currentSplit === noteId ? "" : noteId,
+    });
   }
 
   function startNewNote() {
@@ -210,6 +399,10 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
     setConfirmDelete(false);
     setError(null);
     setStatusMessage(null);
+    setMobileDrawerOpen(false);
+    if (workspaceLayout === "card-gallery") {
+      setGalleryEditing(true);
+    }
   }
 
   async function handleTogglePin() {
@@ -461,6 +654,43 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
     await runFilterFetch("", "");
   }
 
+  const openTabNotes = useMemo(() => {
+    const ids = layoutState.open_tabs ?? [];
+    const byId = new Map(notes.map((n) => [n.id, n]));
+    return ids.map((id) => byId.get(id)).filter((n): n is Note => Boolean(n));
+  }, [layoutState.open_tabs, notes]);
+
+  const splitNote = useMemo(() => {
+    if (!layoutState.split_note_id) return null;
+    return notes.find((n) => n.id === layoutState.split_note_id) ?? null;
+  }, [layoutState.split_note_id, notes]);
+
+  function renderSidebar() {
+    return (
+      <NotesSidebar
+        notes={notes}
+        notebooks={notebooks}
+        selectedId={selectedId}
+        isCreating={isCreating}
+        currentMemberId={currentMemberId}
+        currentMemberRole={currentMemberRole}
+        searchInput={searchInput}
+        activeQuery={activeQuery}
+        activeTag={activeTag}
+        availableTags={availableTags}
+        onSearchInputChange={setSearchInput}
+        onSearchSubmit={handleSearchSubmit}
+        onTagFilter={handleTagFilter}
+        onClearFilters={handleClearFilters}
+        onSelectNote={selectNote}
+        onChangeNoteVisibility={updateNoteVisibility}
+        onCreateNotebook={handleCreateNotebook}
+        onRenameNotebook={handleRenameNotebook}
+        onDeleteNotebook={handleDeleteNotebook}
+      />
+    );
+  }
+
   if (loading) {
     return (
       <section className="rounded-2xl border border-stone-200 bg-white p-6">
@@ -469,10 +699,42 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
     );
   }
 
+  const showDesktopSidebar =
+    (workspaceLayout === "atelier-3pane" || workspaceLayout === "split-tabs") && !sidebarCollapsed;
+  const showDesktopInspector = workspaceLayout === "atelier-3pane" && inspectorOpen;
+
+  let desktopGridClass = "grid gap-6 items-start";
+  if (workspaceLayout === "atelier-3pane") {
+    if (showDesktopSidebar && showDesktopInspector) {
+      desktopGridClass = "grid gap-6 items-start md:grid-cols-[260px_1fr] lg:grid-cols-[260px_1fr_240px]";
+    } else if (showDesktopSidebar) {
+      desktopGridClass = "grid gap-6 items-start md:grid-cols-[260px_1fr]";
+    } else if (showDesktopInspector) {
+      desktopGridClass = "grid gap-6 items-start lg:grid-cols-[1fr_240px]";
+    }
+  } else if (workspaceLayout === "split-tabs") {
+    desktopGridClass = showDesktopSidebar
+      ? "grid gap-6 items-start md:grid-cols-[260px_1fr]"
+      : "grid gap-6 items-start";
+  }
+
   return (
-    <section className="space-y-4">
+    <section className="space-y-4" data-active-layout={workspaceLayout}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            aria-label="Open spaces drawer"
+            onClick={() => setMobileDrawerOpen(true)}
+            className="md:hidden rounded-lg border px-2.5 py-1.5 text-xs font-medium"
+            style={{
+              borderColor: "var(--ollin-border)",
+              backgroundColor: "var(--ollin-surface)",
+              color: "var(--ollin-ink)",
+            }}
+          >
+            ☰ Spaces
+          </button>
           {onBack && (
             <button
               type="button"
@@ -484,45 +746,78 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
           )}
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-stone-900">Notes</h1>
-            <p className="text-xs text-stone-500">
+            <p className="hidden sm:block text-xs text-stone-500">
               Private and Household Markdown notes with tags and full-text search
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={startNewNote}
-          className="rounded-lg bg-stone-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-stone-800"
-        >
-          New Note
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <WorkspaceLayoutBar
+            layout={workspaceLayout}
+            sidebarCollapsed={sidebarCollapsed}
+            inspectorOpen={inspectorOpen}
+            onSelectLayout={handleSelectLayout}
+            onToggleSidebar={() => updateLayoutState({ sidebar_collapsed: !sidebarCollapsed })}
+            onToggleInspector={() => updateLayoutState({ inspector_open: !inspectorOpen })}
+          />
+          <button
+            type="button"
+            onClick={startNewNote}
+            className="rounded-lg bg-stone-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-stone-800"
+          >
+            New Note
+          </button>
+        </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-[280px_1fr]">
-        <NotesSidebar
+      {workspaceLayout === "split-tabs" && (
+        <SplitTabsBar
+          openNotes={openTabNotes}
+          activeNoteId={selectedId}
+          splitNoteId={layoutState.split_note_id ?? ""}
+          allNotes={notes}
+          onSelectTab={selectNote}
+          onCloseTab={handleCloseTab}
+          onToggleSplit={handleToggleSplit}
+        />
+      )}
+
+      {workspaceLayout === "card-gallery" && !galleryEditing ? (
+        <NoteGalleryView
           notes={notes}
           notebooks={notebooks}
           selectedId={selectedId}
-          isCreating={isCreating}
-          currentMemberId={currentMemberId}
-          currentMemberRole={currentMemberRole}
-          searchInput={searchInput}
-          activeQuery={activeQuery}
-          activeTag={activeTag}
-          availableTags={availableTags}
-          onSearchInputChange={setSearchInput}
-          onSearchSubmit={handleSearchSubmit}
-          onTagFilter={handleTagFilter}
-          onClearFilters={handleClearFilters}
-          onSelectNote={selectNote}
-          onChangeNoteVisibility={updateNoteVisibility}
-          onCreateNotebook={handleCreateNotebook}
-          onRenameNotebook={handleRenameNotebook}
-          onDeleteNotebook={handleDeleteNotebook}
+          onOpenNote={selectNote}
+          onNewNote={startNewNote}
         />
+      ) : (
+      <div className={desktopGridClass}>
+        {showDesktopSidebar && <div className="hidden md:block">{renderSidebar()}</div>}
 
+        <div
+          className={
+            workspaceLayout === "split-tabs" && splitNote
+              ? "grid grid-cols-1 gap-4 lg:grid-cols-2"
+              : "min-w-0"
+          }
+        >
         <div className="ollin-paper-surface ollin-note-page space-y-4 border p-5">
+          {workspaceLayout === "card-gallery" && galleryEditing && (
+            <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: "var(--ollin-border)" }}>
+              <button
+                type="button"
+                onClick={() => setGalleryEditing(false)}
+                className="rounded-lg border px-2.5 py-1 text-xs font-medium hover:opacity-80"
+                style={{
+                  borderColor: "var(--ollin-border)",
+                  color: "var(--ollin-ink)",
+                }}
+              >
+                ← Back to Gallery
+              </button>
+            </div>
+          )}
           {!isCreating && !selectedId ? (
             <div className="py-12 text-center">
               <p className="text-sm text-stone-600">
@@ -779,7 +1074,123 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
             </>
           )}
         </div>
+        {workspaceLayout === "split-tabs" && splitNote && (
+          <SplitNotePane
+            note={splitNote}
+            allNotes={notes}
+            currentMemberId={currentMemberId}
+            onChangeSplitNote={(id) => updateLayoutState({ split_note_id: id })}
+            onCloseSplit={() => updateLayoutState({ split_note_id: "" })}
+            onNoteUpdated={(updated) =>
+              setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
+            }
+          />
+        )}
+        </div>
+
+        {showDesktopInspector && (
+          <NoteInspectorPane
+            note={selectedNote}
+            body={body}
+            kind={kind}
+            space={space}
+            parentNotebookId={parentNotebookId}
+            visibility={visibility}
+            tags={tags}
+            notebooks={notebooks}
+          />
+        )}
       </div>
+      )}
+
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-40 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/40"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Spaces and Notebooks"
+            className="relative z-50 h-full w-80 max-w-[85vw] overflow-y-auto border-r p-4 shadow-2xl"
+            style={{
+              backgroundColor: "var(--ollin-surface)",
+              borderColor: "var(--ollin-border)",
+            }}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-sm font-semibold" style={{ color: "var(--ollin-ink)" }}>
+                Spaces &amp; Notebooks
+              </span>
+              <button
+                type="button"
+                aria-label="Close spaces drawer"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="rounded-lg border px-2.5 py-1 text-xs font-medium"
+                style={{
+                  borderColor: "var(--ollin-border)",
+                  color: "var(--ollin-ink)",
+                }}
+              >
+                Close
+              </button>
+            </div>
+            {renderSidebar()}
+          </div>
+        </div>
+      )}
+
+      <nav
+        aria-label="Mobile quick actions"
+        className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-around border-t px-2 py-2 md:hidden"
+        style={{
+          backgroundColor: "var(--ollin-surface)",
+          borderColor: "var(--ollin-border)",
+        }}
+      >
+        <button
+          type="button"
+          aria-label="Mobile spaces"
+          onClick={() => setMobileDrawerOpen(true)}
+          className="min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-medium"
+          style={{ color: "var(--ollin-ink)" }}
+        >
+          Spaces
+        </button>
+        <button
+          type="button"
+          aria-label="Quick capture"
+          onClick={startNewNote}
+          className="min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-medium"
+          style={{
+            backgroundColor: "var(--ollin-accent)",
+            color: "var(--ollin-accent-ink)",
+          }}
+        >
+          + Capture
+        </button>
+        <button
+          type="button"
+          aria-label="Toggle focus layout"
+          onClick={() =>
+            handleSelectLayout(workspaceLayout === "focus-zen" ? "atelier-3pane" : "focus-zen")
+          }
+          className="min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-medium"
+          style={{ color: "var(--ollin-ink)" }}
+        >
+          {workspaceLayout === "focus-zen" ? "Exit Focus" : "Focus"}
+        </button>
+        <button
+          type="button"
+          aria-label="Cycle layout"
+          onClick={handleCycleLayout}
+          className="min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-medium"
+          style={{ color: "var(--ollin-ink)" }}
+        >
+          Layout
+        </button>
+      </nav>
     </section>
   );
 }

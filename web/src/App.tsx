@@ -132,6 +132,7 @@ export function App() {
           line_height: next.line_height,
           page_width: next.page_width,
           workspace_layout: next.workspace_layout,
+          layout_state: next.layout_state,
         }),
       });
       if (!res.ok) {
@@ -243,8 +244,13 @@ export function App() {
           </div>
         </div>
       </header>
-      <main className="ollin-workspace-main mx-auto px-4 py-6">
-        <NotesView currentMemberId={me.id} currentMemberRole={me.role} />
+      <main className="ollin-workspace-main mx-auto px-4 py-6 pb-20 md:pb-6">
+        <NotesView
+          currentMemberId={me.id}
+          currentMemberRole={me.role}
+          appearance={appearance}
+          onAppearanceChange={handleAppearanceChange}
+        />
       </main>
       <AppearanceStudio
         open={studioOpen}

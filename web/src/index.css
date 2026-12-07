@@ -193,6 +193,15 @@ body {
   max-width: none;
 }
 
+[data-workspace-layout="split-tabs"] .ollin-workspace-main,
+[data-workspace-layout="card-gallery"] .ollin-workspace-main {
+  max-width: 96rem;
+}
+
+[data-workspace-layout="focus-zen"] .ollin-workspace-main {
+  max-width: 64rem;
+}
+
 .ollin-note-page {
   max-width: var(--ollin-page-max-width);
   margin-left: auto;

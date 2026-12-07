@@ -68,6 +68,15 @@ var validCustomTokenKeys = map[string]bool{
 	"canvas":  true,
 }
 
+// LayoutState stores per-member open-pane and tab preferences.
+type LayoutState struct {
+	OpenTabs         []string `json:"open_tabs,omitempty"`
+	ActiveTab        string   `json:"active_tab,omitempty"`
+	SplitNoteID      string   `json:"split_note_id,omitempty"`
+	SidebarCollapsed bool     `json:"sidebar_collapsed,omitempty"`
+	InspectorOpen    bool     `json:"inspector_open,omitempty"`
+}
+
 // Profile represents a member's persisted Appearance Profile.
 type Profile struct {
 	MemberID        string            `json:"member_id"`
@@ -80,6 +89,7 @@ type Profile struct {
 	LineHeight      float64           `json:"line_height"`
 	PageWidth       string            `json:"page_width"`
 	WorkspaceLayout string            `json:"workspace_layout"`
+	LayoutState     LayoutState       `json:"layout_state"`
 	UpdatedAt       time.Time         `json:"updated_at"`
 }
 
@@ -96,6 +106,7 @@ func DefaultProfile(memberID string) Profile {
 		LineHeight:      1.65,
 		PageWidth:       "standard",
 		WorkspaceLayout: "atelier-3pane",
+		LayoutState:     LayoutState{InspectorOpen: true},
 		UpdatedAt:       time.Now().UTC(),
 	}
 }
@@ -110,6 +121,7 @@ type updateInput struct {
 	LineHeight      *float64          `json:"line_height"`
 	PageWidth       *string           `json:"page_width"`
 	WorkspaceLayout *string           `json:"workspace_layout"`
+	LayoutState     *LayoutState      `json:"layout_state"`
 }
 
 // Handler serves /api/appearance endpoints.
@@ -125,10 +137,11 @@ func NewHandler(pool *pgxpool.Pool) *Handler {
 func (h *Handler) loadProfile(ctx context.Context, memberID string) (Profile, error) {
 	var p Profile
 	var rawTokens []byte
+	var rawLayoutState []byte
 	err := h.pool.QueryRow(ctx, `
 		SELECT member_id::text, theme_id, custom_tokens, paper_texture, corner_radius,
 		       font_pairing, font_size_px, line_height::double precision, page_width,
-		       workspace_layout, updated_at
+		       workspace_layout, layout_state, updated_at
 		FROM appearance_profiles
 		WHERE member_id = $1::uuid
 	`, memberID).Scan(
@@ -142,6 +155,7 @@ func (h *Handler) loadProfile(ctx context.Context, memberID string) (Profile, er
 		&p.LineHeight,
 		&p.PageWidth,
 		&p.WorkspaceLayout,
+		&rawLayoutState,
 		&p.UpdatedAt,
 	)
 	if err != nil {
@@ -156,6 +170,9 @@ func (h *Handler) loadProfile(ctx context.Context, memberID string) (Profile, er
 	}
 	if p.CustomTokens == nil {
 		p.CustomTokens = map[string]string{}
+	}
+	if len(rawLayoutState) > 0 {
+		_ = json.Unmarshal(rawLayoutState, &p.LayoutState)
 	}
 	return p, nil
 }
@@ -262,18 +279,53 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		current.LineHeight = *in.LineHeight
 	}
 
+	if in.LayoutState != nil {
+		if len(in.LayoutState.OpenTabs) > 20 {
+			httpx.WriteError(w, http.StatusBadRequest, "layout_state.open_tabs cannot exceed 20 entries")
+			return
+		}
+		seen := make(map[string]bool, len(in.LayoutState.OpenTabs))
+		cleanedTabs := make([]string, 0, len(in.LayoutState.OpenTabs))
+		for _, id := range in.LayoutState.OpenTabs {
+			trimmed := strings.TrimSpace(id)
+			if trimmed == "" || len(trimmed) > 128 || seen[trimmed] {
+				continue
+			}
+			seen[trimmed] = true
+			cleanedTabs = append(cleanedTabs, trimmed)
+		}
+		activeTab := strings.TrimSpace(in.LayoutState.ActiveTab)
+		splitNoteID := strings.TrimSpace(in.LayoutState.SplitNoteID)
+		if len(activeTab) > 128 || len(splitNoteID) > 128 {
+			httpx.WriteError(w, http.StatusBadRequest, "layout_state note IDs are too long")
+			return
+		}
+		current.LayoutState = LayoutState{
+			OpenTabs:         cleanedTabs,
+			ActiveTab:        activeTab,
+			SplitNoteID:      splitNoteID,
+			SidebarCollapsed: in.LayoutState.SidebarCollapsed,
+			InspectorOpen:    in.LayoutState.InspectorOpen,
+		}
+	}
+
 	tokensJSON, err := json.Marshal(current.CustomTokens)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to encode custom_tokens")
+		return
+	}
+	layoutStateJSON, err := json.Marshal(current.LayoutState)
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to encode layout_state")
 		return
 	}
 
 	err = h.pool.QueryRow(r.Context(), `
 		INSERT INTO appearance_profiles (
 			member_id, theme_id, custom_tokens, paper_texture, corner_radius,
-			font_pairing, font_size_px, line_height, page_width, workspace_layout, updated_at
+			font_pairing, font_size_px, line_height, page_width, workspace_layout, layout_state, updated_at
 		) VALUES (
-			$1::uuid, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, now()
+			$1::uuid, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, now()
 		)
 		ON CONFLICT (member_id) DO UPDATE SET
 			theme_id = EXCLUDED.theme_id,
@@ -285,6 +337,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			line_height = EXCLUDED.line_height,
 			page_width = EXCLUDED.page_width,
 			workspace_layout = EXCLUDED.workspace_layout,
+			layout_state = EXCLUDED.layout_state,
 			updated_at = now()
 		RETURNING updated_at
 	`,
@@ -298,6 +351,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		current.LineHeight,
 		current.PageWidth,
 		current.WorkspaceLayout,
+		string(layoutStateJSON),
 	).Scan(&current.UpdatedAt)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to save appearance profile")

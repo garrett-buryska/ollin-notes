@@ -5,6 +5,7 @@ import {
   FONT_PAIRINGS,
   PAGE_WIDTHS,
   PAPER_TEXTURES,
+  WORKSPACE_LAYOUTS,
   type AppearanceProfile,
   type CustomTokens,
 } from "../lib/appearance";
@@ -347,6 +348,33 @@ export function AppearanceStudio({
                 );
               })}
             </div>
+          </div>
+        </section>
+
+        {/* Workspace Layout */}
+        <section className="space-y-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--ollin-ink-muted)" }}>
+            Workspace Layout
+          </h3>
+          <div className="grid grid-cols-2 gap-1.5">
+            {WORKSPACE_LAYOUTS.map((layout) => {
+              const selected = profile.workspace_layout === layout.id;
+              return (
+                <button
+                  key={layout.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => updateField("workspace_layout", layout.id)}
+                  className="border px-2.5 py-2 text-left transition"
+                  style={optionButtonStyle(selected)}
+                >
+                  <div className="text-xs font-medium">{layout.label}</div>
+                  <div className="text-[10px] mt-0.5" style={{ color: "var(--ollin-ink-muted)" }}>
+                    Alt+{layout.shortcut}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </section>
 

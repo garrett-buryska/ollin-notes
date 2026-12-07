@@ -20,6 +20,14 @@ export interface CustomTokens {
   canvas?: string;
 }
 
+export interface LayoutState {
+  open_tabs?: string[];
+  active_tab?: string;
+  split_note_id?: string;
+  sidebar_collapsed?: boolean;
+  inspector_open?: boolean;
+}
+
 export interface AppearanceProfile {
   member_id?: string;
   theme_id: ThemeId;
@@ -31,6 +39,7 @@ export interface AppearanceProfile {
   line_height: number;
   page_width: PageWidth;
   workspace_layout: WorkspaceLayout;
+  layout_state: LayoutState;
   updated_at?: string;
 }
 
@@ -46,7 +55,53 @@ export const DEFAULT_APPEARANCE: AppearanceProfile = {
   line_height: 1.65,
   page_width: "standard",
   workspace_layout: "atelier-3pane",
+  layout_state: {
+    open_tabs: [],
+    active_tab: "",
+    split_note_id: "",
+    sidebar_collapsed: false,
+    inspector_open: true,
+  },
 };
+
+export interface WorkspaceLayoutMeta {
+  id: WorkspaceLayout;
+  label: string;
+  shortLabel: string;
+  description: string;
+  shortcut: string;
+}
+
+export const WORKSPACE_LAYOUTS: WorkspaceLayoutMeta[] = [
+  {
+    id: "atelier-3pane",
+    label: "Atelier 3-Pane",
+    shortLabel: "3-Pane",
+    description: "Spaces & notebooks sidebar, paper editor, and context inspector",
+    shortcut: "1",
+  },
+  {
+    id: "focus-zen",
+    label: "Focus / Zen",
+    shortLabel: "Focus",
+    description: "Distraction-free writing canvas with collapsible navigation",
+    shortcut: "2",
+  },
+  {
+    id: "split-tabs",
+    label: "Split & Multi-Tab",
+    shortLabel: "Split Tabs",
+    description: "Open multiple notes in tabs with side-by-side split view",
+    shortcut: "3",
+  },
+  {
+    id: "card-gallery",
+    label: "Card / Gallery",
+    shortLabel: "Gallery",
+    description: "Visual card grid of notes with quick-open editor drawer",
+    shortcut: "4",
+  },
+];
 
 export interface CuratedThemeMeta {
   id: Exclude<ThemeId, "custom">;
@@ -188,6 +243,10 @@ export function loadAppearanceFromStorage(): AppearanceProfile | null {
       ...DEFAULT_APPEARANCE,
       ...parsed,
       custom_tokens: parsed.custom_tokens ?? {},
+      layout_state: {
+        ...DEFAULT_APPEARANCE.layout_state,
+        ...(parsed.layout_state ?? {}),
+      },
     };
   } catch {
     return null;
