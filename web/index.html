@@ -28,7 +28,7 @@
           if (p.font_size_px) root.style.setProperty("--ollin-font-size", p.font_size_px + "px");
           if (p.line_height) root.style.setProperty("--ollin-line-height", String(p.line_height));
           if (p.custom_tokens && typeof p.custom_tokens === "object") {
-            ["accent", "surface", "canvas", "ink"].forEach(function (k) {
+            ["accent", "surface", "canvas"].forEach(function (k) {
               if (p.custom_tokens[k]) root.style.setProperty("--ollin-" + k, p.custom_tokens[k]);
             });
           }

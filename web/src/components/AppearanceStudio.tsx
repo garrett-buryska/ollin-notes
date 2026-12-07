@@ -18,6 +18,14 @@ interface AppearanceStudioProps {
   onClose: () => void;
 }
 
+function optionButtonStyle(selected: boolean) {
+  return {
+    borderRadius: "var(--ollin-radius)",
+    borderColor: selected ? "var(--ollin-accent)" : "var(--ollin-border)",
+    backgroundColor: selected ? "var(--ollin-surface-muted)" : "transparent",
+  };
+}
+
 export function AppearanceStudio({
   open,
   profile,
@@ -113,11 +121,7 @@ export function AppearanceStudio({
                   onClick={() => updateField("theme_id", theme.id)}
                   aria-pressed={selected}
                   className="flex items-center justify-between gap-3 border px-3 py-2.5 text-left transition"
-                  style={{
-                    borderRadius: "var(--ollin-radius)",
-                    borderColor: selected ? "var(--ollin-accent)" : "var(--ollin-border)",
-                    backgroundColor: selected ? "var(--ollin-surface-muted)" : "transparent",
-                  }}
+                  style={optionButtonStyle(selected)}
                 >
                   <div>
                     <div className="text-sm font-medium">{theme.name}</div>
@@ -271,11 +275,7 @@ export function AppearanceStudio({
                   aria-pressed={selected}
                   onClick={() => updateField("font_pairing", fp.id)}
                   className="border px-2.5 py-2 text-left transition"
-                  style={{
-                    borderRadius: "var(--ollin-radius)",
-                    borderColor: selected ? "var(--ollin-accent)" : "var(--ollin-border)",
-                    backgroundColor: selected ? "var(--ollin-surface-muted)" : "transparent",
-                  }}
+                  style={optionButtonStyle(selected)}
                 >
                   <div className="text-xs font-medium">{fp.label}</div>
                   <div className="text-[11px]" style={{ color: "var(--ollin-ink-muted)" }}>

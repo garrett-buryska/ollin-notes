@@ -18,7 +18,6 @@ export interface CustomTokens {
   accent?: string;
   surface?: string;
   canvas?: string;
-  ink?: string;
 }
 
 export interface AppearanceProfile {
@@ -159,7 +158,7 @@ export function applyAppearanceToDocument(profile: AppearanceProfile): void {
   root.style.setProperty("--ollin-font-size", `${profile.font_size_px}px`);
   root.style.setProperty("--ollin-line-height", String(profile.line_height));
 
-  const customKeys: (keyof CustomTokens)[] = ["accent", "surface", "canvas", "ink"];
+  const customKeys: (keyof CustomTokens)[] = ["accent", "surface", "canvas"];
   for (const key of customKeys) {
     const val = profile.custom_tokens?.[key]?.trim();
     if (val) {

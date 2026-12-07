@@ -44,6 +44,12 @@ export function App() {
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
 
+  const syncAppearance = useCallback((next: AppearanceProfile) => {
+    setAppearance(next);
+    applyAppearanceToDocument(next);
+    saveAppearanceToStorage(next);
+  }, []);
+
   const coreOrigin = typeof window !== "undefined" ? resolveCoreOrigin(window.location) : "";
 
   useEffect(() => {
@@ -90,9 +96,7 @@ export function App() {
         if (appearanceRes && appearanceRes.ok) {
           const appData = (await appearanceRes.json()) as { appearance?: AppearanceProfile };
           if (appData.appearance) {
-            setAppearance(appData.appearance);
-            applyAppearanceToDocument(appData.appearance);
-            saveAppearanceToStorage(appData.appearance);
+            syncAppearance(appData.appearance);
           }
         }
       } catch (err) {
@@ -110,9 +114,7 @@ export function App() {
   }, []);
 
   const handleAppearanceChange = useCallback(async (next: AppearanceProfile) => {
-    setAppearance(next);
-    applyAppearanceToDocument(next);
-    saveAppearanceToStorage(next);
+    syncAppearance(next);
     setAppearanceError(null);
     setSavingAppearance(true);
     try {
@@ -138,16 +140,14 @@ export function App() {
       }
       const data = (await res.json()) as { appearance?: AppearanceProfile };
       if (data.appearance) {
-        setAppearance(data.appearance);
-        applyAppearanceToDocument(data.appearance);
-        saveAppearanceToStorage(data.appearance);
+        syncAppearance(data.appearance);
       }
     } catch (err) {
       setAppearanceError(err instanceof Error ? err.message : "Failed to save appearance");
     } finally {
       setSavingAppearance(false);
     }
-  }, []);
+  }, [syncAppearance]);
 
   if (loading) {
     return (
@@ -243,7 +243,7 @@ export function App() {
           </div>
         </div>
       </header>
-      <main className="max-w-6xl mx-auto px-4 py-6">
+      <main className="ollin-workspace-main mx-auto px-4 py-6">
         <NotesView currentMemberId={me.id} currentMemberRole={me.role} />
       </main>
       <AppearanceStudio

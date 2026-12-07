@@ -66,7 +66,6 @@ var validCustomTokenKeys = map[string]bool{
 	"accent":  true,
 	"surface": true,
 	"canvas":  true,
-	"ink":     true,
 }
 
 // Profile represents a member's persisted Appearance Profile.
@@ -175,6 +174,18 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"appearance": profile})
 }
 
+func applyEnumField(raw *string, allowed map[string]bool, fieldName string, target *string) string {
+	if raw == nil {
+		return ""
+	}
+	v := strings.TrimSpace(*raw)
+	if !allowed[v] {
+		return "invalid " + fieldName
+	}
+	*target = v
+	return ""
+}
+
 // Update handles PUT and PATCH /api/appearance.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	member, ok := auth.RequireAuthenticated(w, r)
@@ -194,13 +205,24 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if in.ThemeID != nil {
-		v := strings.TrimSpace(*in.ThemeID)
-		if !validThemes[v] {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid theme_id")
+	enumChecks := []struct {
+		raw     *string
+		allowed map[string]bool
+		name    string
+		target  *string
+	}{
+		{in.ThemeID, validThemes, "theme_id", &current.ThemeID},
+		{in.PaperTexture, validPaperTextures, "paper_texture", &current.PaperTexture},
+		{in.CornerRadius, validCornerRadii, "corner_radius", &current.CornerRadius},
+		{in.FontPairing, validFontPairings, "font_pairing", &current.FontPairing},
+		{in.PageWidth, validPageWidths, "page_width", &current.PageWidth},
+		{in.WorkspaceLayout, validWorkspaceLayouts, "workspace_layout", &current.WorkspaceLayout},
+	}
+	for _, chk := range enumChecks {
+		if msg := applyEnumField(chk.raw, chk.allowed, chk.name, chk.target); msg != "" {
+			httpx.WriteError(w, http.StatusBadRequest, msg)
 			return
 		}
-		current.ThemeID = v
 	}
 
 	if in.CustomTokens != nil {
@@ -224,33 +246,6 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		current.CustomTokens = cleaned
 	}
 
-	if in.PaperTexture != nil {
-		v := strings.TrimSpace(*in.PaperTexture)
-		if !validPaperTextures[v] {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid paper_texture")
-			return
-		}
-		current.PaperTexture = v
-	}
-
-	if in.CornerRadius != nil {
-		v := strings.TrimSpace(*in.CornerRadius)
-		if !validCornerRadii[v] {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid corner_radius")
-			return
-		}
-		current.CornerRadius = v
-	}
-
-	if in.FontPairing != nil {
-		v := strings.TrimSpace(*in.FontPairing)
-		if !validFontPairings[v] {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid font_pairing")
-			return
-		}
-		current.FontPairing = v
-	}
-
 	if in.FontSizePx != nil {
 		if *in.FontSizePx < 13 || *in.FontSizePx > 22 {
 			httpx.WriteError(w, http.StatusBadRequest, "font_size_px must be between 13 and 22")
@@ -265,24 +260,6 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		current.LineHeight = *in.LineHeight
-	}
-
-	if in.PageWidth != nil {
-		v := strings.TrimSpace(*in.PageWidth)
-		if !validPageWidths[v] {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid page_width")
-			return
-		}
-		current.PageWidth = v
-	}
-
-	if in.WorkspaceLayout != nil {
-		v := strings.TrimSpace(*in.WorkspaceLayout)
-		if !validWorkspaceLayouts[v] {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid workspace_layout")
-			return
-		}
-		current.WorkspaceLayout = v
 	}
 
 	tokensJSON, err := json.Marshal(current.CustomTokens)

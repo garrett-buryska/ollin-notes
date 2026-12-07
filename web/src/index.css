@@ -181,11 +181,37 @@ body {
   background-position: 0 0, 6px 6px;
 }
 
+.ollin-workspace-main {
+  max-width: 72rem;
+}
+
+[data-page-width="wide"] .ollin-workspace-main {
+  max-width: 88rem;
+}
+
+[data-page-width="full"] .ollin-workspace-main {
+  max-width: none;
+}
+
 .ollin-note-page {
   max-width: var(--ollin-page-max-width);
   margin-left: auto;
   margin-right: auto;
   width: 100%;
+}
+
+/* Theme-aware form controls inside paper surfaces */
+.ollin-paper-surface input[type="text"],
+.ollin-paper-surface select,
+.ollin-paper-surface textarea {
+  background-color: var(--ollin-surface);
+  color: var(--ollin-ink);
+  border-color: var(--ollin-border);
+}
+
+.ollin-paper-surface input[type="text"]::placeholder,
+.ollin-paper-surface textarea::placeholder {
+  color: var(--ollin-ink-muted);
 }
 
 /* Tiptap Prose Typography */
