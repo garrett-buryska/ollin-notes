@@ -12,6 +12,7 @@ import (
 	"github.com/garrett-buryska/ollin-notes/internal/config"
 	"github.com/garrett-buryska/ollin-notes/internal/core"
 	"github.com/garrett-buryska/ollin-notes/internal/db"
+	"github.com/garrett-buryska/ollin-notes/internal/notes"
 	"github.com/garrett-buryska/ollin-notes/internal/server"
 	"github.com/joho/godotenv"
 )
@@ -38,6 +39,25 @@ func main() {
 	}
 
 	coreClient := core.NewClient(cfg.OllinCoreURL, cfg.OllinAppToken)
+
+	go func() {
+		if err := notes.PurgeExpiredTrash(ctx, pool); err != nil {
+			log.Printf("ollin-notes: initial trash cleanup error: %v", err)
+		}
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := notes.PurgeExpiredTrash(ctx, pool); err != nil {
+					log.Printf("ollin-notes: periodic trash cleanup error: %v", err)
+				}
+			}
+		}
+	}()
+
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           server.New(pool, coreClient, cfg.DataDir),

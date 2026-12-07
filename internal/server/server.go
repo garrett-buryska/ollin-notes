@@ -63,11 +63,14 @@ func New(pool *pgxpool.Pool, coreClient *core.Client, dataDir string) http.Handl
 	mux.HandleFunc("GET /api/notes", notesHandler.List)
 	mux.HandleFunc("POST /api/notes", notesHandler.Create)
 	mux.HandleFunc("GET /api/notes/{id}", notesHandler.Get)
+	mux.HandleFunc("GET /api/notes/{id}/versions", notesHandler.ListVersions)
+	mux.HandleFunc("POST /api/notes/{id}/versions/{versionId}/restore", notesHandler.RestoreVersion)
 	mux.HandleFunc("GET /api/notes/{id}/backlinks", notesHandler.Backlinks)
 	mux.HandleFunc("PUT /api/notes/{id}", notesHandler.Update)
 	mux.HandleFunc("PATCH /api/notes/{id}", notesHandler.Update)
 	mux.HandleFunc("PATCH /api/notes/{id}/visibility", notesHandler.ChangeVisibility)
 	mux.HandleFunc("DELETE /api/notes/{id}", notesHandler.Delete)
+	mux.HandleFunc("POST /api/templates/{id}/instantiate", notesHandler.InstantiateTemplate)
 	mux.HandleFunc("GET /api/graph", notesHandler.Graph)
 
 	// Notebooks API
@@ -76,6 +79,14 @@ func New(pool *pgxpool.Pool, coreClient *core.Client, dataDir string) http.Handl
 	mux.HandleFunc("PATCH /api/notebooks/{id}", notesHandler.UpdateNotebook)
 	mux.HandleFunc("PUT /api/notebooks/{id}", notesHandler.UpdateNotebook)
 	mux.HandleFunc("DELETE /api/notebooks/{id}", notesHandler.DeleteNotebook)
+
+	// Trash API
+	mux.HandleFunc("GET /api/trash", notesHandler.ListTrash)
+	mux.HandleFunc("DELETE /api/trash", notesHandler.EmptyTrash)
+	mux.HandleFunc("POST /api/trash/notes/{id}/restore", notesHandler.RestoreNote)
+	mux.HandleFunc("DELETE /api/trash/notes/{id}", notesHandler.PurgeNote)
+	mux.HandleFunc("POST /api/trash/notebooks/{id}/restore", notesHandler.RestoreNotebook)
+	mux.HandleFunc("DELETE /api/trash/notebooks/{id}", notesHandler.PurgeNotebook)
 
 	// Appearance Profile API
 	mux.HandleFunc("GET /api/appearance", appearanceHandler.Get)

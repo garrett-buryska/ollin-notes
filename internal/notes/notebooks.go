@@ -39,15 +39,16 @@ type Notebook struct {
 	Space         Space     `json:"space"`
 	ParentID      string    `json:"parent_id,omitempty"`
 	Name          string    `json:"name"`
-	SortOrder     int       `json:"sort_order"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	SortOrder     int        `json:"sort_order"`
+	DeletedAt     *time.Time `json:"deleted_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 const notebookSelectColumns = `
 	id::text, owner_id::text, owner_username,
 	space, COALESCE(parent_id::text, ''), name, sort_order,
-	created_at, updated_at
+	deleted_at, created_at, updated_at
 `
 
 func scanNotebook(row pgx.Row) (Notebook, error) {
@@ -60,6 +61,7 @@ func scanNotebook(row pgx.Row) (Notebook, error) {
 		&nb.ParentID,
 		&nb.Name,
 		&nb.SortOrder,
+		&nb.DeletedAt,
 		&nb.CreatedAt,
 		&nb.UpdatedAt,
 	)
@@ -90,6 +92,7 @@ func (h *Handler) fetchNotebookByID(ctx context.Context, id string) (Notebook, e
 		SELECT `+notebookSelectColumns+`
 		FROM notebooks
 		WHERE id = $1
+		  AND deleted_at IS NULL
 	`, parsedID))
 	if err != nil {
 		return Notebook{}, err
@@ -162,7 +165,8 @@ func (h *Handler) ListNotebooks(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.pool.Query(r.Context(), `
 		SELECT `+notebookSelectColumns+`
 		FROM notebooks
-		WHERE (space = 'household' OR owner_id = $1)
+		WHERE deleted_at IS NULL
+		  AND (space = 'household' OR owner_id = $1)
 		  AND ($2 = '' OR space = $2)
 		ORDER BY sort_order ASC, name ASC, created_at ASC
 	`, member.ID, spaceParam)
@@ -379,7 +383,24 @@ func (h *Handler) DeleteNotebook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.pool.Exec(r.Context(), `DELETE FROM notebooks WHERE id = $1::uuid`, existing.ID); err != nil {
+	if _, err := h.pool.Exec(r.Context(), `
+		WITH RECURSIVE descendants AS (
+			SELECT id FROM notebooks WHERE id = $1::uuid
+			UNION ALL
+			SELECT n.id FROM notebooks n
+			JOIN descendants d ON n.parent_id = d.id
+		),
+		soft_deleted AS (
+			UPDATE notebooks
+			SET deleted_at = now(), updated_at = now()
+			WHERE id IN (SELECT id FROM descendants)
+			  AND deleted_at IS NULL
+			RETURNING id
+		)
+		UPDATE notes
+		SET parent_notebook_id = NULL, updated_at = now()
+		WHERE parent_notebook_id IN (SELECT id FROM soft_deleted)
+	`, existing.ID); err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to delete notebook")
 		return
 	}

@@ -256,6 +256,11 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	templateFilter := strings.TrimSpace(r.URL.Query().Get("is_template"))
+	if templateFilter != "" && templateFilter != "true" && templateFilter != "false" {
+		httpx.WriteError(w, http.StatusBadRequest, "invalid is_template")
+		return
+	}
 
 	rows, err := h.pool.Query(r.Context(), `
 		SELECT `+noteSelectColumns+`
@@ -270,12 +275,13 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		  AND ($4 = '' OR space = $4)
 		  AND ($5 = '' OR kind = $5)
 		  AND ($6 = '' OR ($6 = 'unfiled' AND parent_notebook_id IS NULL) OR parent_notebook_id::text = $6)
+		  AND ($7 = '' OR ($7 = 'true' AND is_template = TRUE) OR ($7 = 'false' AND is_template = FALSE))
 		ORDER BY
 			is_pinned DESC,
 			CASE WHEN $3 = '' THEN 0 ELSE ts_rank(search_vector, websearch_to_tsquery('english', $3)) END DESC,
 			updated_at DESC,
 			created_at DESC
-	`, member.ID, tagFilter, searchQuery, spaceFilter, kindFilter, notebookFilter)
+	`, member.ID, tagFilter, searchQuery, spaceFilter, kindFilter, notebookFilter, templateFilter)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "database error")
 		return
@@ -543,6 +549,13 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		nextTemplate = *input.IsTemplate
 	}
 
+	if isSignificantEdit(existing, nextTitle, nextBody, nextKind, nextTags) {
+		if err := h.recordVersionSnapshot(r.Context(), existing, member); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to record note version")
+			return
+		}
+	}
+
 	_, err := h.pool.Exec(r.Context(), `
 		UPDATE notes
 		SET title = $1, body = $2, kind = $3, space = $4, parent_notebook_id = $5,
@@ -644,7 +657,12 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := h.pool.Exec(r.Context(), `DELETE FROM notes WHERE id = $1::uuid`, existing.ID); err != nil {
+	if _, err := h.pool.Exec(r.Context(), `
+		UPDATE notes
+		SET deleted_at = now(), updated_at = now()
+		WHERE (id = $1::uuid OR parent_database_id = $1::uuid)
+		  AND deleted_at IS NULL
+	`, existing.ID); err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to delete note")
 		return
 	}

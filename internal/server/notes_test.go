@@ -66,7 +66,7 @@ func setupTestEnv(t *testing.T) (*pgxpool.Pool, http.Handler) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatalf("migrate test db: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE TABLE note_attachments, notes, notebooks, appearance_profiles RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE TABLE note_versions, note_attachments, notes, notebooks, appearance_profiles RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate tables: %v", err)
 	}
 

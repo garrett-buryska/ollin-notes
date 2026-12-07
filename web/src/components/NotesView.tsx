@@ -12,6 +12,9 @@ import {
   type WorkspaceLayout,
 } from "../lib/appearance";
 import { GraphView } from "./GraphView";
+import { VersionHistoryDrawer } from "./VersionHistoryDrawer";
+import { TemplateGalleryModal } from "./TemplateGalleryModal";
+import { TrashModal } from "./TrashModal";
 import { NoteEditor } from "./NoteEditor";
 import { NoteGalleryView } from "./NoteGalleryView";
 import { NoteInspectorPane } from "./NoteInspectorPane";
@@ -126,6 +129,9 @@ export function NotesView({
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [galleryEditing, setGalleryEditing] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
 
   const [notes, setNotes] = useState<Note[]>([]);
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
@@ -554,6 +560,24 @@ export function NotesView({
     }
   }
 
+  async function handleToggleTemplate() {
+    if (!selectedNote) return;
+    const next = !selectedNote.is_template;
+    const res = await fetch(`/api/notes/${selectedNote.id}`, {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_template: next }),
+    });
+    if (!res.ok) {
+      setError(await readErrorMessage(res, "Failed to update template status"));
+      return;
+    }
+    const data = (await res.json()) as { note: Note };
+    setNotes((prev) => prev.map((n) => (n.id === data.note.id ? data.note : n)));
+    setStatusMessage(next ? "Saved as template." : "Removed from templates.");
+  }
+
   async function handleCreateNotebook(name: string, nbSpace: NoteSpace, parentId?: string) {
     setError(null);
     try {
@@ -937,7 +961,34 @@ export function NotesView({
     return (
       <section className="rounded-2xl border border-stone-200 bg-white p-6">
         <p className="text-sm text-stone-600">Loading Notes…</p>
-      </section>
+        {templatesOpen && (
+        <TemplateGalleryModal
+          notebooks={notebooks}
+          onClose={() => setTemplatesOpen(false)}
+          onInstantiated={(raw) => {
+            const created = raw as Note;
+            setNotes((prev) => [created, ...prev]);
+            selectNote(created);
+            setStatusMessage("Note created from template.");
+          }}
+        />
+      )}
+      {trashOpen && (
+        <TrashModal
+          onClose={() => setTrashOpen(false)}
+          onRestoredNote={(raw) => {
+            const restored = raw as Note;
+            setNotes((prev) => [restored, ...prev.filter((n) => n.id !== restored.id)]);
+            setStatusMessage("Note restored from trash.");
+          }}
+          onRestoredNotebook={(raw) => {
+            const restored = raw as Notebook;
+            setNotebooks((prev) => [...prev.filter((nb) => nb.id !== restored.id), restored]);
+            setStatusMessage("Notebook restored from trash.");
+          }}
+        />
+      )}
+    </section>
     );
   }
 
@@ -1015,6 +1066,30 @@ export function NotesView({
             }}
           >
             Graph
+          </button>
+          <button
+            type="button"
+            onClick={() => setTemplatesOpen(true)}
+            className="rounded-lg border px-3 py-2 text-xs font-medium transition-colors hover:opacity-80"
+            style={{
+              borderColor: "var(--ollin-border)",
+              backgroundColor: "var(--ollin-surface)",
+              color: "var(--ollin-ink)",
+            }}
+          >
+            Templates
+          </button>
+          <button
+            type="button"
+            onClick={() => setTrashOpen(true)}
+            className="rounded-lg border px-3 py-2 text-xs font-medium transition-colors hover:opacity-80"
+            style={{
+              borderColor: "var(--ollin-border)",
+              backgroundColor: "var(--ollin-surface)",
+              color: "var(--ollin-ink)",
+            }}
+          >
+            Trash
           </button>
           <button
             type="button"
@@ -1215,19 +1290,44 @@ export function NotesView({
                 ))}
             </select>
 
-            {!isCreating && selectedId && canEdit && (
+            {!isCreating && selectedId && (
               <button
                 type="button"
-                aria-label={isPinned ? "Unpin note" : "Pin note"}
-                onClick={handleTogglePin}
-                className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                  isPinned
-                    ? "border-amber-300 bg-amber-50 text-amber-800"
-                    : "border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
-                }`}
+                aria-label="Version history"
+                onClick={() => setHistoryOpen(true)}
+                className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
               >
-                {isPinned ? "Pinned" : "Pin"}
+                History
               </button>
+            )}
+
+            {!isCreating && selectedId && canEdit && (
+              <>
+                <button
+                  type="button"
+                  aria-label={isPinned ? "Unpin note" : "Pin note"}
+                  onClick={handleTogglePin}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                    isPinned
+                      ? "border-amber-300 bg-amber-50 text-amber-800"
+                      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
+                  }`}
+                >
+                  {isPinned ? "Pinned" : "Pin"}
+                </button>
+                <button
+                  type="button"
+                  aria-label={selectedNote?.is_template ? "Unmark template" : "Mark as template"}
+                  onClick={() => void handleToggleTemplate()}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                    selectedNote?.is_template
+                      ? "border-indigo-300 bg-indigo-50 text-indigo-800"
+                      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
+                  }`}
+                >
+                  {selectedNote?.is_template ? "Template" : "Save as Template"}
+                </button>
+              </>
             )}
           </div>
 
@@ -1481,6 +1581,46 @@ export function NotesView({
           Layout
         </button>
       </nav>
+      {historyOpen && selectedNote && (
+        <VersionHistoryDrawer
+          noteId={selectedNote.id}
+          canEdit={canEdit}
+          onClose={() => setHistoryOpen(false)}
+          onRestored={(raw) => {
+            const restored = raw as Note;
+            setNotes((prev) => prev.map((n) => (n.id === restored.id ? restored : n)));
+            selectNote(restored);
+            setStatusMessage("Version restored.");
+          }}
+        />
+      )}
+      {templatesOpen && (
+        <TemplateGalleryModal
+          notebooks={notebooks}
+          onClose={() => setTemplatesOpen(false)}
+          onInstantiated={(raw) => {
+            const created = raw as Note;
+            setNotes((prev) => [created, ...prev]);
+            selectNote(created);
+            setStatusMessage("Note created from template.");
+          }}
+        />
+      )}
+      {trashOpen && (
+        <TrashModal
+          onClose={() => setTrashOpen(false)}
+          onRestoredNote={(raw) => {
+            const restored = raw as Note;
+            setNotes((prev) => [restored, ...prev.filter((n) => n.id !== restored.id)]);
+            setStatusMessage("Note restored from trash.");
+          }}
+          onRestoredNotebook={(raw) => {
+            const restored = raw as Notebook;
+            setNotebooks((prev) => [...prev.filter((nb) => nb.id !== restored.id), restored]);
+            setStatusMessage("Notebook restored from trash.");
+          }}
+        />
+      )}
     </section>
   );
 }
