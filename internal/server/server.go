@@ -61,7 +61,7 @@ func New(pool *pgxpool.Pool, coreClient *core.Client, dataDir string) http.Handl
 
 	// Notes API
 	mux.HandleFunc("GET /api/notes", notesHandler.List)
-	mux.HandleFunc("GET /api/notes/search", notesHandler.Search)
+	mux.HandleFunc("GET /api/notes/search", notesHandler.List)
 	mux.HandleFunc("POST /api/notes/daily", notesHandler.OpenDailyNote)
 	mux.HandleFunc("POST /api/notes", notesHandler.Create)
 	mux.HandleFunc("GET /api/notes/{id}", notesHandler.Get)

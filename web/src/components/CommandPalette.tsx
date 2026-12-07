@@ -17,6 +17,7 @@ interface CommandPaletteProps {
   graphOpen: boolean;
   onClose: () => void;
   onSelectNote: (note: Note) => void;
+  onSelectNotebook: (notebook: Notebook) => void;
   onSelectTag: (tag: string) => void;
   onNewNote: () => void;
   onOpenDailyNote: () => void;
@@ -25,39 +26,14 @@ interface CommandPaletteProps {
   onSelectTheme: (theme: Exclude<ThemeId, "custom">) => void;
 }
 
-type PaletteItem =
-  | {
-      id: string;
-      category: "Note";
-      title: string;
-      subtitle: string;
-      keywords: string;
-      run: () => void;
-    }
-  | {
-      id: string;
-      category: "Notebook";
-      title: string;
-      subtitle: string;
-      keywords: string;
-      run: () => void;
-    }
-  | {
-      id: string;
-      category: "Tag";
-      title: string;
-      subtitle: string;
-      keywords: string;
-      run: () => void;
-    }
-  | {
-      id: string;
-      category: "Command";
-      title: string;
-      subtitle: string;
-      keywords: string;
-      run: () => void;
-    };
+interface PaletteItem {
+  id: string;
+  group: "Note" | "Notebook" | "Tag" | "Command";
+  title: string;
+  subtitle: string;
+  keywords: string;
+  run: () => void;
+}
 
 export function CommandPalette({
   open,
@@ -69,6 +45,7 @@ export function CommandPalette({
   graphOpen,
   onClose,
   onSelectNote,
+  onSelectNotebook,
   onSelectTag,
   onNewNote,
   onOpenDailyNote,
@@ -166,7 +143,7 @@ export function CommandPalette({
       ].filter(Boolean);
       return {
         id: `note-${note.id}`,
-        category: "Note",
+        group: "Note",
         title: note.title || "Untitled",
         subtitle: parts.join(" · "),
         keywords: `${note.title} ${parts.join(" ")}`.toLowerCase(),
@@ -185,17 +162,14 @@ export function CommandPalette({
       })
       .slice(0, 5)
       .map((nb) => {
-        const firstNote = notes.find((n) => n.parent_notebook_id === nb.id);
         return {
           id: `nb-${nb.id}`,
-          category: "Notebook",
+          group: "Notebook",
           title: nb.name,
           subtitle: `${nb.space} notebook`,
           keywords: nb.name.toLowerCase(),
           run: () => {
-            if (firstNote) {
-              onSelectNote(firstNote);
-            }
+            onSelectNotebook(nb);
             onClose();
           },
         };
@@ -206,7 +180,7 @@ export function CommandPalette({
       .slice(0, 5)
       .map((tag) => ({
         id: `tag-${tag}`,
-        category: "Tag",
+        group: "Tag",
         title: `#${tag}`,
         subtitle: "Filter notes by tag",
         keywords: `#${tag}`.toLowerCase(),
@@ -219,7 +193,7 @@ export function CommandPalette({
     const allCommands: PaletteItem[] = [
       {
         id: "cmd-new-note",
-        category: "Command",
+        group: "Command",
         title: "New Note",
         subtitle: "Create a new document note",
         keywords: "new note create document",
@@ -230,7 +204,7 @@ export function CommandPalette({
       },
       {
         id: "cmd-daily-note",
-        category: "Command",
+        group: "Command",
         title: "Open Daily Note",
         subtitle: "Open or create today's YYYY-MM-DD note (Cmd+D)",
         keywords: "daily note today journal cmd+d",
@@ -241,7 +215,7 @@ export function CommandPalette({
       },
       {
         id: "cmd-graph-view",
-        category: "Command",
+        group: "Command",
         title: graphOpen ? "Close Graph View" : "Open Graph View",
         subtitle: "Toggle Wiki-links & Tags knowledge graph",
         keywords: "graph view backlinks wiki links",
@@ -252,7 +226,7 @@ export function CommandPalette({
       },
       ...WORKSPACE_LAYOUTS.map((layout) => ({
         id: `cmd-layout-${layout.id}`,
-        category: "Command" as const,
+        group: "Command" as const,
         title: `Switch Layout: ${layout.label}`,
         subtitle: activeLayout === layout.id ? "Active layout" : layout.description,
         keywords: `layout ${layout.label} ${layout.id} alt+${layout.shortcut}`.toLowerCase(),
@@ -263,7 +237,7 @@ export function CommandPalette({
       })),
       ...CURATED_THEMES.map((theme) => ({
         id: `cmd-theme-${theme.id}`,
-        category: "Command" as const,
+        group: "Command" as const,
         title: `Switch Theme: ${theme.name}`,
         subtitle: activeTheme === theme.id ? "Active theme" : theme.description,
         keywords: `theme appearance ${theme.name} ${theme.id}`.toLowerCase(),
@@ -294,6 +268,7 @@ export function CommandPalette({
     activeTheme,
     graphOpen,
     onSelectNote,
+    onSelectNotebook,
     onSelectTag,
     onNewNote,
     onOpenDailyNote,
@@ -469,7 +444,7 @@ export function CommandPalette({
                       color: "var(--ollin-ink-muted)",
                     }}
                   >
-                    {item.category}
+                    {item.group}
                   </span>
                 </li>
               );

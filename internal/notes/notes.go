@@ -226,17 +226,10 @@ func (h *Handler) fetchAccessibleNote(w http.ResponseWriter, r *http.Request, me
 	return existing, true
 }
 
-// List returns all Notes the authenticated Member is authorized to view.
+// List returns all Notes the authenticated Member is authorized to view,
+// supporting both GET /api/notes and GET /api/notes/search with tsvector
+// full-text search and optional Space, Notebook, kind, and Tag filters.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	h.listFiltered(w, r)
-}
-
-// Search performs PostgreSQL tsvector full-text search with optional Space, Notebook, kind, and Tag filters.
-func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
-	h.listFiltered(w, r)
-}
-
-func (h *Handler) listFiltered(w http.ResponseWriter, r *http.Request) {
 	member, ok := auth.RequireAuthenticated(w, r)
 	if !ok {
 		return

@@ -1019,40 +1019,7 @@ export function NotesView({
     return (
       <section className="rounded-2xl border border-stone-200 bg-white p-6">
         <p className="text-sm text-stone-600">Loading Notes…</p>
-        <CommandPalette
-        open={paletteOpen}
-        notes={notes}
-        notebooks={notebooks}
-        availableTags={availableTags}
-        activeLayout={workspaceLayout}
-        activeTheme={activeAppearance.theme_id}
-        graphOpen={graphOpen}
-        onClose={() => setPaletteOpen(false)}
-        onSelectNote={(note) => {
-          setGraphOpen(false);
-          selectNote(note);
-        }}
-        onSelectTag={(tag) => {
-          setGraphOpen(false);
-          void handleTagFilter(tag);
-        }}
-        onNewNote={() => {
-          setGraphOpen(false);
-          startNewNote();
-        }}
-        onOpenDailyNote={() => {
-          void handleOpenDailyNote();
-        }}
-        onToggleGraph={() => setGraphOpen((prev) => !prev)}
-        onSelectLayout={handleSelectLayout}
-        onSelectTheme={(themeId: Exclude<ThemeId, "custom">) => {
-          commitAppearance({
-            ...activeAppearanceRef.current,
-            theme_id: themeId,
-          });
-        }}
-      />
-    </section>
+      </section>
     );
   }
 
@@ -1744,6 +1711,18 @@ export function NotesView({
         onSelectNote={(note) => {
           setGraphOpen(false);
           selectNote(note);
+        }}
+        onSelectNotebook={(nb) => {
+          setGraphOpen(false);
+          const firstNote = notes.find((n) => n.parent_notebook_id === nb.id);
+          if (firstNote) {
+            selectNote(firstNote);
+            return;
+          }
+          startNewNote();
+          setSpace(nb.space);
+          setParentNotebookId(nb.id);
+          setVisibility(nb.space === "household" ? "household_view" : "private");
         }}
         onSelectTag={(tag) => {
           setGraphOpen(false);
