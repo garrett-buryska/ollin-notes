@@ -137,26 +137,56 @@ export function NotesView({
   const [knownTags, setKnownTags] = useState<string[]>([]);
 
   const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "unsaved" | "saving" | "saved" | "error">("idle");
+  const savedSnapshotRef = useRef<string>("");
+  const autoSaveTimerRef = useRef<number | null>(null);
   const [updatingVisibility, setUpdatingVisibility] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const applySelectedNote = useCallback((note: Note) => {
-    setSelectedId(note.id);
-    setIsCreating(false);
-    setTitle(note.title);
-    setBody(note.body);
-    setKind(note.kind ?? "document");
-    setSpace(note.space ?? "private");
-    setParentNotebookId(note.parent_notebook_id ?? "");
-    setIsPinned(Boolean(note.is_pinned));
-    setVisibility(note.visibility);
-    setTags(note.tags ?? []);
-    setTagInput("");
-    setConfirmDelete(false);
-  }, []);
+  const buildSnapshot = useCallback(
+    (id: string, t: string, b: string, k: NoteKind, s: NoteSpace, nb: string, tg: string[]) =>
+      JSON.stringify({ id, title: t.trim(), body: b, kind: k, space: s, parentNotebookId: nb, tags: tg }),
+    [],
+  );
+
+  const applySelectedNote = useCallback(
+    (note: Note) => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      const nextKind = note.kind ?? "document";
+      const nextSpace = note.space ?? "private";
+      const nextNb = note.parent_notebook_id ?? "";
+      const nextTags = note.tags ?? [];
+      savedSnapshotRef.current = buildSnapshot(
+        note.id,
+        note.title,
+        note.body,
+        nextKind,
+        nextSpace,
+        nextNb,
+        nextTags,
+      );
+      setSaveState("idle");
+      setSelectedId(note.id);
+      setIsCreating(false);
+      setTitle(note.title);
+      setBody(note.body);
+      setKind(nextKind);
+      setSpace(nextSpace);
+      setParentNotebookId(nextNb);
+      setIsPinned(Boolean(note.is_pinned));
+      setVisibility(note.visibility);
+      setTags(nextTags);
+      setTagInput("");
+      setConfirmDelete(false);
+    },
+    [buildSnapshot],
+  );
 
   const fetchNotebooks = useCallback(async () => {
     const res = await fetch("/api/notebooks", { credentials: "same-origin" });
@@ -371,6 +401,12 @@ export function NotesView({
   }
 
   function startNewNote() {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    savedSnapshotRef.current = "";
+    setSaveState("idle");
     setSelectedId(null);
     setIsCreating(true);
     setTitle("");
@@ -523,64 +559,146 @@ export function NotesView({
     await updateNoteVisibility(selectedId, nextVis);
   }
 
-  async function handleSave() {
-    if (!canEdit) return;
-    setError(null);
-    setStatusMessage(null);
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      setError("Title is required");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const isNew = isCreating || !selectedId;
-      const url = isNew ? "/api/notes" : `/api/notes/${selectedId}`;
-      const method = isNew ? "POST" : "PUT";
-
-      const res = await fetch(url, {
-        method,
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: trimmedTitle,
-          body,
-          kind,
-          space,
-          parent_notebook_id: parentNotebookId,
-          tags,
-          ...(isNew ? { visibility, is_pinned: isPinned } : {}),
-        }),
-      });
-      if (!res.ok) {
-        setError(await readErrorMessage(res, "Failed to save note"));
+  const persistCurrentNote = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      if (!canEdit) return;
+      if (!silent) {
+        setError(null);
+        setStatusMessage(null);
+      }
+      const trimmedTitle = title.trim();
+      if (!trimmedTitle) {
+        if (!silent) setError("Title is required");
         return;
       }
 
-      const data = (await res.json()) as { note: Note };
-      if (isNew) {
-        setNotes((prev) => [data.note, ...prev]);
-        setSelectedId(data.note.id);
-        setIsCreating(false);
-      } else {
-        setNotes((prev) => prev.map((n) => (n.id === data.note.id ? data.note : n)));
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
       }
-      setTitle(data.note.title);
-      setBody(data.note.body);
-      setKind(data.note.kind ?? "document");
-      setSpace(data.note.space ?? "private");
-      setParentNotebookId(data.note.parent_notebook_id ?? "");
-      setIsPinned(Boolean(data.note.is_pinned));
-      setVisibility(data.note.visibility);
-      setTags(data.note.tags ?? []);
-      setStatusMessage("Saved");
-    } catch {
-      setError("Unable to reach server");
-    } finally {
-      setSaving(false);
-    }
+
+      setSaving(true);
+      setSaveState("saving");
+      try {
+        const isNew = isCreating || !selectedId;
+        const url = isNew ? "/api/notes" : `/api/notes/${selectedId}`;
+        const method = isNew ? "POST" : "PUT";
+
+        const res = await fetch(url, {
+          method,
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: trimmedTitle,
+            body,
+            kind,
+            space,
+            parent_notebook_id: parentNotebookId,
+            tags,
+            ...(isNew ? { visibility, is_pinned: isPinned } : {}),
+          }),
+        });
+        if (!res.ok) {
+          setSaveState("error");
+          setError(await readErrorMessage(res, "Failed to save note"));
+          return;
+        }
+
+        const data = (await res.json()) as { note: Note };
+        const nextKind = data.note.kind ?? "document";
+        const nextSpace = data.note.space ?? "private";
+        const nextNb = data.note.parent_notebook_id ?? "";
+        const nextTags = data.note.tags ?? [];
+        savedSnapshotRef.current = buildSnapshot(
+          data.note.id,
+          data.note.title,
+          data.note.body,
+          nextKind,
+          nextSpace,
+          nextNb,
+          nextTags,
+        );
+        if (isNew) {
+          setNotes((prev) => [data.note, ...prev]);
+          setSelectedId(data.note.id);
+          setIsCreating(false);
+        } else {
+          setNotes((prev) => prev.map((n) => (n.id === data.note.id ? data.note : n)));
+        }
+        setTitle(data.note.title);
+        setBody(data.note.body);
+        setKind(nextKind);
+        setSpace(nextSpace);
+        setParentNotebookId(nextNb);
+        setIsPinned(Boolean(data.note.is_pinned));
+        setVisibility(data.note.visibility);
+        setTags(nextTags);
+        setSaveState("saved");
+        if (!silent) {
+          setStatusMessage("Saved");
+        }
+      } catch {
+        setSaveState("error");
+        setError("Unable to reach server");
+      } finally {
+        setSaving(false);
+      }
+    },
+    [
+      body,
+      buildSnapshot,
+      canEdit,
+      isCreating,
+      isPinned,
+      kind,
+      parentNotebookId,
+      selectedId,
+      space,
+      tags,
+      title,
+      visibility,
+    ],
+  );
+
+  async function handleSave() {
+    await persistCurrentNote({ silent: false });
   }
+
+  useEffect(() => {
+    if (isCreating || !selectedId || !canEdit) return;
+    if (!title.trim()) return;
+    const currentSnapshot = buildSnapshot(
+      selectedId,
+      title,
+      body,
+      kind,
+      space,
+      parentNotebookId,
+      tags,
+    );
+    if (currentSnapshot === savedSnapshotRef.current) return;
+
+    setSaveState("unsaved");
+    const timer = window.setTimeout(() => {
+      void persistCurrentNote({ silent: true });
+    }, 800);
+    autoSaveTimerRef.current = timer;
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    body,
+    buildSnapshot,
+    canEdit,
+    isCreating,
+    kind,
+    parentNotebookId,
+    persistCurrentNote,
+    selectedId,
+    space,
+    tags,
+    title,
+  ]);
 
   async function handleDelete() {
     if (!selectedId || !canDelete) return;
@@ -1024,7 +1142,7 @@ export function NotesView({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               {canEdit && (
                 <button
                   type="button"
@@ -1034,6 +1152,18 @@ export function NotesView({
                 >
                   {saving ? "Saving…" : "Save"}
                 </button>
+              )}
+              {canEdit && saveState !== "idle" && (
+                <span
+                  aria-live="polite"
+                  className="text-xs font-medium"
+                  style={{ color: "var(--ollin-ink-muted, #6c645b)" }}
+                >
+                  {saveState === "unsaved" && "Unsaved changes"}
+                  {saveState === "saving" && "Saving changes…"}
+                  {saveState === "saved" && "All changes saved"}
+                  {saveState === "error" && "Auto-save failed"}
+                </span>
               )}
             </div>
 

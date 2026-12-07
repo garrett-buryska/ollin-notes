@@ -695,4 +695,83 @@ describe("NotesView", () => {
       );
     });
   });
+
+  it("debounces REST auto-save with save-state feedback for rich block Document Notes", async () => {
+    const richBody = [
+      "> [!INFO]",
+      "> Initial callout",
+      "",
+      "$$",
+      "a^2 + b^2 = c^2",
+      "$$",
+    ].join("\n");
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            notes: [
+              {
+                id: "note-rich",
+                owner_id: "m-1",
+                title: "Architecture Spec",
+                body: richBody,
+                kind: "document",
+                space: "private",
+                visibility: "private",
+                created_at: "2026-12-05T12:00:00Z",
+                updated_at: "2026-12-05T12:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(emptyNotebooksResponse())
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            note: {
+              id: "note-rich",
+              owner_id: "m-1",
+              title: "Architecture Spec v2",
+              body: richBody,
+              kind: "document",
+              space: "private",
+              visibility: "private",
+              created_at: "2026-12-05T12:00:00Z",
+              updated_at: "2026-12-05T12:01:00Z",
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<NotesView currentMemberId="m-1" currentMemberRole="member" />);
+
+    expect(await screen.findByRole("note", { name: /info callout/i })).toBeInTheDocument();
+
+    const titleInput = screen.getByLabelText(/note title/i);
+    await user.type(titleInput, " v2");
+
+    expect(screen.getByText(/unsaved changes/i)).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          "/api/notes/note-rich",
+          expect.objectContaining({
+            method: "PUT",
+            body: expect.stringContaining('"title":"Architecture Spec v2"'),
+          }),
+        );
+      },
+      { timeout: 2500 },
+    );
+
+    expect(await screen.findByText(/all changes saved/i)).toBeInTheDocument();
+  });
 });

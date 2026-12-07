@@ -2,8 +2,19 @@ import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
+import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "tiptap-markdown";
+import "katex/dist/katex.min.css";
 import { useEffect, useState } from "react";
+import { BookmarkExtension } from "./editor/BookmarkExtension";
+import { CalloutExtension } from "./editor/CalloutExtension";
+import { CodeBlockExtension } from "./editor/CodeBlockExtension";
+import { BlockMathExtension, InlineMathExtension } from "./editor/MathExtensions";
+import { MermaidExtension } from "./editor/MermaidExtension";
+import { TableOfContentsExtension } from "./editor/TableOfContentsExtension";
+import { ToggleExtension } from "./editor/ToggleExtension";
+import { SelectionToolbar } from "./editor/SelectionToolbar";
+import { SlashCommandMenu } from "./editor/SlashCommandMenu";
 
 interface NoteEditorProps {
   value: string;
@@ -30,10 +41,22 @@ export function NoteEditor({ value, onChange, readOnly = false }: NoteEditorProp
     editable: !readOnly,
     extensions: [
       StarterKit.configure({
+        codeBlock: false,
         link: { openOnClick: false, autolink: true },
       }),
+      CodeBlockExtension,
       TaskList,
       TaskItem.configure({ nested: true }),
+      TableKit.configure({
+        table: { resizable: false },
+      }),
+      CalloutExtension,
+      ToggleExtension,
+      BookmarkExtension,
+      TableOfContentsExtension,
+      InlineMathExtension,
+      BlockMathExtension,
+      MermaidExtension,
       Markdown.configure({
         html: false,
         tightLists: true,
@@ -221,10 +244,14 @@ export function NoteEditor({ value, onChange, readOnly = false }: NoteEditorProp
         </div>
       )}
 
-      <EditorContent
-        editor={editor}
-        className="tiptap-wrapper min-h-64 px-4 py-3 text-sm text-stone-900"
-      />
+      <div className="relative px-4 py-3">
+        {!readOnly && <SelectionToolbar editor={editor} />}
+        <EditorContent
+          editor={editor}
+          className="tiptap-wrapper min-h-64 text-sm text-stone-900"
+        />
+        {!readOnly && <SlashCommandMenu editor={editor} />}
+      </div>
     </div>
   );
 }

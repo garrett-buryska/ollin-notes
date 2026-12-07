@@ -572,3 +572,92 @@ func TestManifestAndIcon(t *testing.T) {
 		t.Fatalf("GET %s body does not contain <svg", manifest.Icon)
 	}
 }
+
+func TestRichBlockDocumentNoteRoundTrip(t *testing.T) {
+	_, h := setupTestEnv(t)
+
+	initialBody := strings.Join([]string{
+		"# Architecture",
+		"",
+		"[[toc]]",
+		"",
+		"> [!INFO]",
+		"> Initial callout",
+		"",
+		":::toggle Details",
+		"Hidden detail",
+		":::",
+		"",
+		"| Col A | Col B |",
+		"| --- | --- |",
+		"| 1 | 2 |",
+	}, "\n")
+
+	createPayload, _ := json.Marshal(map[string]any{
+		"title":      "Rich Block Doc",
+		"body":       initialBody,
+		"kind":       "document",
+		"space":      "private",
+		"visibility": "private",
+		"tags":       []string{"spec"},
+	})
+	createRec := doReq(t, h, http.MethodPost, "/api/notes", aliceHeaders(), string(createPayload))
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/notes = %d (%s), want 201", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Note struct {
+			ID   string `json:"id"`
+			Body string `json:"body"`
+		} `json:"note"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created note: %v", err)
+	}
+	if created.Note.Body != initialBody {
+		t.Fatalf("created body mismatch:\ngot:  %q\nwant: %q", created.Note.Body, initialBody)
+	}
+
+	updatedBody := strings.Join([]string{
+		initialBody,
+		"",
+		":::bookmark[Ollin](https://ollin.local) Self-hosted",
+		"",
+		"$$",
+		"\\int_0^1 x^2 dx",
+		"$$",
+		"",
+		"```mermaid",
+		"graph TD;",
+		"  A-->B;",
+		"```",
+	}, "\n")
+
+	updatePayload, _ := json.Marshal(map[string]any{
+		"title": "Rich Block Doc",
+		"body":  updatedBody,
+		"kind":  "document",
+		"space": "private",
+		"tags":  []string{"spec"},
+	})
+	putRec := doReq(t, h, http.MethodPut, "/api/notes/"+created.Note.ID, aliceHeaders(), string(updatePayload))
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/notes/%s = %d (%s), want 200", created.Note.ID, putRec.Code, putRec.Body.String())
+	}
+
+	getRec := doReq(t, h, http.MethodGet, "/api/notes/"+created.Note.ID, aliceHeaders(), "")
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/notes/%s = %d, want 200", created.Note.ID, getRec.Code)
+	}
+	var reloaded struct {
+		Note struct {
+			Body string `json:"body"`
+		} `json:"note"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &reloaded); err != nil {
+		t.Fatalf("decode reloaded note: %v", err)
+	}
+	if reloaded.Note.Body != updatedBody {
+		t.Fatalf("reloaded body mismatch:\ngot:  %q\nwant: %q", reloaded.Note.Body, updatedBody)
+	}
+}
