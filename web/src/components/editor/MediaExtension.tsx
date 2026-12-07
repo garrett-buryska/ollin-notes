@@ -5,6 +5,7 @@ import {
   type NodeViewProps,
 } from "@tiptap/react";
 import type MarkdownIt from "markdown-it";
+import { useState } from "react";
 import {
   deleteAttachment,
   extractAttachmentId,
@@ -23,14 +24,17 @@ function MediaNodeView({ node, deleteNode, editor }: NodeViewProps) {
   const kind = ((node.attrs.kind as MediaKind) || "file") as MediaKind;
   const url = sanitizeMediaUrl((node.attrs.url as string) || "");
   const filename = (node.attrs.filename as string) || "attachment";
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   async function handleRemove() {
+    setRemoveError(null);
     const attachmentId = extractAttachmentId(url);
     if (attachmentId) {
       try {
         await deleteAttachment(attachmentId);
-      } catch {
-        // Still remove the block from the document if backend delete fails
+      } catch (err) {
+        setRemoveError(err instanceof Error ? err.message : "Delete failed");
+        return;
       }
     }
     deleteNode();
@@ -78,6 +82,12 @@ function MediaNodeView({ node, deleteNode, editor }: NodeViewProps) {
           </button>
         )}
       </div>
+
+      {removeError && (
+        <p role="alert" className="mb-2 text-xs text-red-700">
+          {removeError}
+        </p>
+      )}
 
       {kind === "image" && (
         <img

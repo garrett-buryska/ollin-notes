@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/garrett-buryska/ollin-notes/internal/config"
 	"github.com/garrett-buryska/ollin-notes/internal/core"
 	"github.com/garrett-buryska/ollin-notes/internal/server"
 )
@@ -32,9 +33,15 @@ func setupAttachmentTestEnv(t *testing.T) (http.Handler, string) {
 	t.Helper()
 	pool, _ := setupTestEnv(t)
 	dataDir := t.TempDir()
+	t.Setenv("DATABASE_URL", os.Getenv("TEST_DATABASE_URL"))
+	t.Setenv("OLLIN_NOTES_DATA_DIR", dataDir)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
 	fc := newFakeCore(t, "test-app-token")
 	coreClient := core.NewClient(fc.server.URL, "test-app-token")
-	return server.New(pool, coreClient, dataDir), dataDir
+	return server.New(pool, coreClient, cfg.DataDir), cfg.DataDir
 }
 
 func uploadMultipart(

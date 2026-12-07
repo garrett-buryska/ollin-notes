@@ -37,6 +37,17 @@ export function classifyMimeType(mimeType: string, filename = ""): MediaKind {
   return "file";
 }
 
+async function throwResponseError(res: Response, fallbackPrefix: string): Promise<never> {
+  let message = `${fallbackPrefix} (${res.status})`;
+  try {
+    const data = (await res.json()) as { error?: string };
+    if (data.error) message = data.error;
+  } catch {
+    // ignore non-JSON error body
+  }
+  throw new Error(message);
+}
+
 export async function uploadAttachment(
   noteId: string,
   file: Blob,
@@ -53,14 +64,7 @@ export async function uploadAttachment(
     body: form,
   });
   if (!res.ok) {
-    let message = `Upload failed (${res.status})`;
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) message = data.error;
-    } catch {
-      // ignore non-JSON error body
-    }
-    throw new Error(message);
+    await throwResponseError(res, "Upload failed");
   }
   const data = (await res.json()) as { attachment: Attachment };
   return data.attachment;
@@ -69,13 +73,6 @@ export async function uploadAttachment(
 export async function deleteAttachment(id: string): Promise<void> {
   const res = await fetch(attachmentUrl(id), { method: "DELETE" });
   if (!res.ok && res.status !== 404) {
-    let message = `Delete failed (${res.status})`;
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) message = data.error;
-    } catch {
-      // ignore non-JSON error body
-    }
-    throw new Error(message);
+    await throwResponseError(res, "Delete failed");
   }
 }

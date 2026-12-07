@@ -13,6 +13,7 @@ import (
 
 	"github.com/garrett-buryska/ollin-notes/internal/auth"
 	"github.com/garrett-buryska/ollin-notes/internal/httpx"
+	"github.com/garrett-buryska/ollin-notes/internal/notes"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -53,7 +54,8 @@ func NewHandler(pool *pgxpool.Pool, dataDir string) *Handler {
 type parentNote struct {
 	ID         string
 	OwnerID    string
-	Visibility string
+	Space      notes.Space
+	Visibility notes.Visibility
 }
 
 func (h *Handler) fetchParentNote(ctx context.Context, noteID string) (parentNote, error) {
@@ -63,20 +65,44 @@ func (h *Handler) fetchParentNote(ctx context.Context, noteID string) (parentNot
 	}
 	var pn parentNote
 	err = h.pool.QueryRow(ctx, `
-		SELECT id::text, owner_id::text, visibility
+		SELECT id::text, owner_id::text, space, visibility
 		FROM notes
 		WHERE id = $1
 		  AND deleted_at IS NULL
-	`, parsedID).Scan(&pn.ID, &pn.OwnerID, &pn.Visibility)
+	`, parsedID).Scan(&pn.ID, &pn.OwnerID, &pn.Space, &pn.Visibility)
 	return pn, err
 }
 
 func canViewNote(n parentNote, member auth.Member) bool {
-	return n.OwnerID == member.ID || n.Visibility == "household_view" || n.Visibility == "household_edit"
+	if n.OwnerID == member.ID {
+		return true
+	}
+	if n.Space == notes.SpacePrivate {
+		return false
+	}
+	return n.Visibility == notes.VisibilityHouseholdView || n.Visibility == notes.VisibilityHouseholdEdit
 }
 
 func canEditNote(n parentNote, member auth.Member) bool {
-	return n.OwnerID == member.ID || n.Visibility == "household_edit"
+	if n.OwnerID == member.ID {
+		return true
+	}
+	if n.Space == notes.SpacePrivate {
+		return false
+	}
+	return n.Visibility == notes.VisibilityHouseholdEdit
+}
+
+func (h *Handler) diskPath(storageKey string) string {
+	return filepath.Join(h.dataDir, filepath.FromSlash(storageKey))
+}
+
+func stripMimeParams(raw string) string {
+	clean := strings.TrimSpace(raw)
+	if idx := strings.Index(clean, ";"); idx >= 0 {
+		clean = strings.TrimSpace(clean[:idx])
+	}
+	return clean
 }
 
 func sanitizeFilename(raw string) string {
@@ -88,25 +114,30 @@ func sanitizeFilename(raw string) string {
 }
 
 func resolveMimeType(headerType, filename string, sniffBuf []byte) string {
-	cleanHeader := strings.TrimSpace(headerType)
-	if idx := strings.Index(cleanHeader, ";"); idx >= 0 {
-		cleanHeader = strings.TrimSpace(cleanHeader[:idx])
-	}
+	cleanHeader := stripMimeParams(headerType)
 	if cleanHeader != "" && cleanHeader != "application/octet-stream" {
 		return cleanHeader
 	}
 	if ext := filepath.Ext(filename); ext != "" {
-		if byExt := mime.TypeByExtension(ext); byExt != "" {
-			if idx := strings.Index(byExt, ";"); idx >= 0 {
-				return strings.TrimSpace(byExt[:idx])
-			}
+		if byExt := stripMimeParams(mime.TypeByExtension(ext)); byExt != "" {
 			return byExt
 		}
 	}
 	if len(sniffBuf) > 0 {
-		return http.DetectContentType(sniffBuf)
+		return stripMimeParams(http.DetectContentType(sniffBuf))
 	}
 	return "application/octet-stream"
+}
+
+func isSafeInlineMime(mimeType string) bool {
+	lower := strings.ToLower(stripMimeParams(mimeType))
+	if lower == "image/svg+xml" {
+		return false
+	}
+	return strings.HasPrefix(lower, "image/") ||
+		strings.HasPrefix(lower, "video/") ||
+		strings.HasPrefix(lower, "audio/") ||
+		lower == "application/pdf"
 }
 
 // Upload handles multipart file uploads and stores the binary on disk under dataDir.
@@ -160,7 +191,7 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 	filename := sanitizeFilename(header.Filename)
 	attachmentID := uuid.NewString()
 	storageKey := filepath.ToSlash(filepath.Join(pn.ID, attachmentID))
-	diskPath := filepath.Join(h.dataDir, filepath.FromSlash(storageKey))
+	diskPath := h.diskPath(storageKey)
 
 	if err := os.MkdirAll(filepath.Dir(diskPath), 0o755); err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to prepare attachment storage")
@@ -238,7 +269,7 @@ func (h *Handler) fetchAttachmentWithNote(ctx context.Context, id string) (Attac
 	var pn parentNote
 	err = h.pool.QueryRow(ctx, `
 		SELECT a.id::text, a.note_id::text, a.owner_id::text, a.filename, a.mime_type, a.byte_size, a.storage_key, a.created_at,
-		       n.id::text, n.owner_id::text, n.visibility
+		       n.id::text, n.owner_id::text, n.space, n.visibility
 		FROM note_attachments a
 		JOIN notes n ON n.id = a.note_id
 		WHERE a.id = $1
@@ -254,9 +285,23 @@ func (h *Handler) fetchAttachmentWithNote(ctx context.Context, id string) (Attac
 		&att.CreatedAt,
 		&pn.ID,
 		&pn.OwnerID,
+		&pn.Space,
 		&pn.Visibility,
 	)
 	return att, pn, err
+}
+
+func (h *Handler) requireViewableAttachment(w http.ResponseWriter, r *http.Request, member auth.Member) (Attachment, parentNote, bool) {
+	att, pn, err := h.fetchAttachmentWithNote(r.Context(), r.PathValue("id"))
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !canViewNote(pn, member)) {
+		httpx.WriteError(w, http.StatusNotFound, "attachment not found")
+		return Attachment{}, parentNote{}, false
+	}
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "database error")
+		return Attachment{}, parentNote{}, false
+	}
+	return att, pn, true
 }
 
 // Download streams an attachment from disk if the Member can view the parent Note.
@@ -266,18 +311,12 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	att, pn, err := h.fetchAttachmentWithNote(r.Context(), r.PathValue("id"))
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !canViewNote(pn, member)) {
-		httpx.WriteError(w, http.StatusNotFound, "attachment not found")
-		return
-	}
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, "database error")
+	att, _, ok := h.requireViewableAttachment(w, r, member)
+	if !ok {
 		return
 	}
 
-	diskPath := filepath.Join(h.dataDir, filepath.FromSlash(att.StorageKey))
-	file, err := os.Open(diskPath)
+	file, err := os.Open(h.diskPath(att.StorageKey))
 	if errors.Is(err, os.ErrNotExist) {
 		httpx.WriteError(w, http.StatusNotFound, "attachment file missing")
 		return
@@ -290,7 +329,11 @@ func (h *Handler) Download(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", att.MimeType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if disp := mime.FormatMediaType("inline", map[string]string{"filename": att.Filename}); disp != "" {
+	dispType := "attachment"
+	if isSafeInlineMime(att.MimeType) {
+		dispType = "inline"
+	}
+	if disp := mime.FormatMediaType(dispType, map[string]string{"filename": att.Filename}); disp != "" {
 		w.Header().Set("Content-Disposition", disp)
 	}
 	http.ServeContent(w, r, att.Filename, att.CreatedAt, file)
@@ -303,16 +346,11 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	att, pn, err := h.fetchAttachmentWithNote(r.Context(), r.PathValue("id"))
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !canViewNote(pn, member)) {
-		httpx.WriteError(w, http.StatusNotFound, "attachment not found")
+	att, pn, ok := h.requireViewableAttachment(w, r, member)
+	if !ok {
 		return
 	}
-	if err != nil {
-		httpx.WriteError(w, http.StatusInternalServerError, "database error")
-		return
-	}
-	if !canEditNote(pn, member) && member.Role != auth.RoleAdmin {
+	if !canEditNote(pn, member) {
 		httpx.WriteError(w, http.StatusForbidden, "note is read-only")
 		return
 	}
@@ -322,8 +360,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	diskPath := filepath.Join(h.dataDir, filepath.FromSlash(att.StorageKey))
-	if err := os.Remove(diskPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(h.diskPath(att.StorageKey)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to remove attachment file")
 		return
 	}
