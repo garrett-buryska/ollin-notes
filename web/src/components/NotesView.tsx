@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { NoteEditor } from "./NoteEditor";
+import { NotesSidebar } from "./NotesSidebar";
 
 export type NoteVisibility = "private" | "household_view" | "household_edit";
+export type NoteKind = "document" | "database" | "canvas";
+export type NoteSpace = "private" | "household";
+
+export interface Notebook {
+  id: string;
+  owner_id: string;
+  owner_username?: string;
+  space: NoteSpace;
+  parent_id?: string;
+  name: string;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+}
 
 export interface Note {
   id: string;
@@ -11,6 +26,12 @@ export interface Note {
   last_edited_by_username?: string;
   title: string;
   body: string;
+  kind?: NoteKind;
+  space?: NoteSpace;
+  parent_notebook_id?: string;
+  parent_database_id?: string;
+  is_pinned?: boolean;
+  is_template?: boolean;
   visibility: NoteVisibility;
   tags?: string[];
   created_at: string;
@@ -40,12 +61,17 @@ function normalizeTag(raw: string): string {
 
 export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesViewProps) {
   const [notes, setNotes] = useState<Note[]>([]);
+  const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [kind, setKind] = useState<NoteKind>("document");
+  const [space, setSpace] = useState<NoteSpace>("private");
+  const [parentNotebookId, setParentNotebookId] = useState("");
+  const [isPinned, setIsPinned] = useState(false);
   const [visibility, setVisibility] = useState<NoteVisibility>("private");
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
@@ -68,10 +94,21 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
     setIsCreating(false);
     setTitle(note.title);
     setBody(note.body);
+    setKind(note.kind ?? "document");
+    setSpace(note.space ?? "private");
+    setParentNotebookId(note.parent_notebook_id ?? "");
+    setIsPinned(Boolean(note.is_pinned));
     setVisibility(note.visibility);
     setTags(note.tags ?? []);
     setTagInput("");
     setConfirmDelete(false);
+  }, []);
+
+  const fetchNotebooks = useCallback(async () => {
+    const res = await fetch("/api/notebooks", { credentials: "same-origin" });
+    if (!res.ok) return;
+    const data = (await res.json()) as { notebooks?: Notebook[] };
+    setNotebooks(data.notebooks ?? []);
   }, []);
 
   const fetchNotes = useCallback(
@@ -115,6 +152,7 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
   useEffect(() => {
     let active = true;
     fetchNotes("", "")
+      .then(() => fetchNotebooks())
       .catch(() => {
         if (active) setError("Unable to reach server");
       })
@@ -125,7 +163,7 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
     return () => {
       active = false;
     };
-  }, [fetchNotes]);
+  }, [fetchNotes, fetchNotebooks]);
 
   const selectedNote = useMemo(
     () => notes.find((n) => n.id === selectedId) ?? null,
@@ -162,12 +200,99 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
     setIsCreating(true);
     setTitle("");
     setBody("");
+    setKind("document");
+    setSpace("private");
+    setParentNotebookId("");
+    setIsPinned(false);
     setVisibility("private");
     setTags([]);
     setTagInput("");
     setConfirmDelete(false);
     setError(null);
     setStatusMessage(null);
+  }
+
+  async function handleTogglePin() {
+    if (!selectedId || isCreating || !canEdit) return;
+    setError(null);
+    try {
+      const res = await fetch(`/api/notes/${selectedId}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_pinned: !isPinned }),
+      });
+      if (!res.ok) {
+        setError(await readErrorMessage(res, "Failed to update pin"));
+        return;
+      }
+      const data = (await res.json()) as { note: Note };
+      setNotes((prev) => prev.map((n) => (n.id === data.note.id ? data.note : n)));
+      setIsPinned(Boolean(data.note.is_pinned));
+    } catch {
+      setError("Unable to reach server");
+    }
+  }
+
+  async function handleCreateNotebook(name: string, nbSpace: NoteSpace, parentId?: string) {
+    setError(null);
+    try {
+      const res = await fetch("/api/notebooks", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, space: nbSpace, ...(parentId ? { parent_id: parentId } : {}) }),
+      });
+      if (!res.ok) {
+        setError(await readErrorMessage(res, "Failed to create notebook"));
+        return;
+      }
+      const data = (await res.json()) as { notebook: Notebook };
+      setNotebooks((prev) => [...prev, data.notebook]);
+    } catch {
+      setError("Unable to reach server");
+    }
+  }
+
+  async function handleRenameNotebook(id: string, name: string) {
+    setError(null);
+    try {
+      const res = await fetch(`/api/notebooks/${id}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) {
+        setError(await readErrorMessage(res, "Failed to rename notebook"));
+        return;
+      }
+      const data = (await res.json()) as { notebook: Notebook };
+      setNotebooks((prev) => prev.map((nb) => (nb.id === data.notebook.id ? data.notebook : nb)));
+    } catch {
+      setError("Unable to reach server");
+    }
+  }
+
+  async function handleDeleteNotebook(id: string) {
+    setError(null);
+    try {
+      const res = await fetch(`/api/notebooks/${id}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        setError(await readErrorMessage(res, "Failed to delete notebook"));
+        return;
+      }
+      setNotebooks((prev) => prev.filter((nb) => nb.id !== id && nb.parent_id !== id));
+      setNotes((prev) =>
+        prev.map((n) => (n.parent_notebook_id === id ? { ...n, parent_notebook_id: undefined } : n)),
+      );
+      if (parentNotebookId === id) setParentNotebookId("");
+    } catch {
+      setError("Unable to reach server");
+    }
   }
 
   function addTagFromInput() {
@@ -237,8 +362,11 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
         body: JSON.stringify({
           title: trimmedTitle,
           body,
+          kind,
+          space,
+          parent_notebook_id: parentNotebookId,
           tags,
-          ...(isNew ? { visibility } : {}),
+          ...(isNew ? { visibility, is_pinned: isPinned } : {}),
         }),
       });
       if (!res.ok) {
@@ -256,6 +384,10 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
       }
       setTitle(data.note.title);
       setBody(data.note.body);
+      setKind(data.note.kind ?? "document");
+      setSpace(data.note.space ?? "private");
+      setParentNotebookId(data.note.parent_notebook_id ?? "");
+      setIsPinned(Boolean(data.note.is_pinned));
       setVisibility(data.note.visibility);
       setTags(data.note.tags ?? []);
       setStatusMessage("Saved");
@@ -362,106 +494,27 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
         </button>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-[260px_1fr]">
-        <aside className="space-y-3 rounded-2xl border border-stone-200 bg-white p-3">
-          <form onSubmit={handleSearchSubmit} className="flex gap-1.5">
-            <input
-              type="search"
-              aria-label="Search notes"
-              placeholder="Search notes…"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              className="min-w-0 flex-1 rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs text-stone-900 focus:border-stone-900 focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
-            >
-              Search
-            </button>
-          </form>
-
-          {(activeQuery || activeTag) && (
-            <div className="flex items-center justify-between px-1 text-[11px] text-stone-500">
-              <span>Filtered</span>
-              <button
-                type="button"
-                onClick={handleClearFilters}
-                className="font-medium text-stone-700 underline hover:text-stone-900"
-              >
-                Clear filters
-              </button>
-            </div>
-          )}
-
-          {availableTags.length > 0 && (
-            <div className="flex flex-wrap gap-1 px-1">
-              {availableTags.map((t) => {
-                const selected = activeTag === t;
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    aria-label={`Filter by tag ${t}`}
-                    onClick={() => handleTagFilter(t)}
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                      selected
-                        ? "bg-stone-900 text-white"
-                        : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                    }`}
-                  >
-                    #{t}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="flex items-center justify-between px-2 py-1">
-            <span className="text-xs font-medium uppercase tracking-wider text-stone-500">
-              Accessible Notes
-            </span>
-          </div>
-
-          {notes.length === 0 ? (
-            <p className="px-2 py-4 text-xs text-stone-500">
-              {activeQuery || activeTag
-                ? "No notes match your search or tag filter."
-                : "No notes yet. Create your first note."}
-            </p>
-          ) : (
-            <ul className="space-y-1">
-              {notes.map((n) => {
-                const active = !isCreating && n.id === selectedId;
-                return (
-                  <li key={n.id}>
-                    <button
-                      type="button"
-                      onClick={() => selectNote(n)}
-                      className={`w-full rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                        active
-                          ? "bg-stone-900 font-medium text-white"
-                          : "text-stone-700 hover:bg-stone-100"
-                      }`}
-                    >
-                      <span className="block truncate">{n.title}</span>
-                      <span
-                        className={`mt-0.5 flex items-center gap-1.5 text-[11px] ${
-                          active ? "text-stone-300" : "text-stone-400"
-                        }`}
-                      >
-                        <span>{VISIBILITY_LABELS[n.visibility]}</span>
-                        {n.owner_username && n.visibility !== "private" && (
-                          <span>· {n.owner_username}</span>
-                        )}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </aside>
+      <div className="grid gap-6 md:grid-cols-[280px_1fr]">
+        <NotesSidebar
+          notes={notes}
+          notebooks={notebooks}
+          selectedId={selectedId}
+          isCreating={isCreating}
+          currentMemberId={currentMemberId}
+          currentMemberRole={currentMemberRole}
+          searchInput={searchInput}
+          activeQuery={activeQuery}
+          activeTag={activeTag}
+          availableTags={availableTags}
+          onSearchInputChange={setSearchInput}
+          onSearchSubmit={handleSearchSubmit}
+          onTagFilter={handleTagFilter}
+          onClearFilters={handleClearFilters}
+          onSelectNote={selectNote}
+          onCreateNotebook={handleCreateNotebook}
+          onRenameNotebook={handleRenameNotebook}
+          onDeleteNotebook={handleDeleteNotebook}
+        />
 
         <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5">
           {!isCreating && !selectedId ? (
@@ -540,6 +593,70 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
             >
               {rawMode ? "Rich Text" : "Raw Markdown"}
             </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="Note kind"
+              value={kind}
+              disabled={!canEdit}
+              onChange={(e) => setKind(e.target.value as NoteKind)}
+              className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700 focus:border-stone-900 focus:outline-none"
+            >
+              <option value="document">Document</option>
+              <option value="database">Database</option>
+              <option value="canvas">Canvas</option>
+            </select>
+
+            <select
+              aria-label="Note space"
+              value={space}
+              disabled={!canChangeVisibility}
+              onChange={(e) => {
+                const nextSpace = e.target.value as NoteSpace;
+                setSpace(nextSpace);
+                setParentNotebookId("");
+                if (isCreating) {
+                  setVisibility(nextSpace === "household" ? "household_edit" : "private");
+                }
+              }}
+              className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700 focus:border-stone-900 focus:outline-none"
+            >
+              <option value="private">Private Space</option>
+              <option value="household">Household Space</option>
+            </select>
+
+            <select
+              aria-label="Note notebook"
+              value={parentNotebookId}
+              disabled={!canEdit}
+              onChange={(e) => setParentNotebookId(e.target.value)}
+              className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-xs text-stone-700 focus:border-stone-900 focus:outline-none"
+            >
+              <option value="">No Notebook</option>
+              {notebooks
+                .filter((nb) => nb.space === space)
+                .map((nb) => (
+                  <option key={nb.id} value={nb.id}>
+                    {nb.name}
+                  </option>
+                ))}
+            </select>
+
+            {!isCreating && selectedId && canEdit && (
+              <button
+                type="button"
+                aria-label={isPinned ? "Unpin note" : "Pin note"}
+                onClick={handleTogglePin}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                  isPinned
+                    ? "border-amber-300 bg-amber-50 text-amber-800"
+                    : "border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
+                }`}
+              >
+                {isPinned ? "Pinned" : "Pin"}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">

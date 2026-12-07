@@ -60,8 +60,16 @@ func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 	mux.HandleFunc("POST /api/notes", notesHandler.Create)
 	mux.HandleFunc("GET /api/notes/{id}", notesHandler.Get)
 	mux.HandleFunc("PUT /api/notes/{id}", notesHandler.Update)
+	mux.HandleFunc("PATCH /api/notes/{id}", notesHandler.Update)
 	mux.HandleFunc("PATCH /api/notes/{id}/visibility", notesHandler.ChangeVisibility)
 	mux.HandleFunc("DELETE /api/notes/{id}", notesHandler.Delete)
+
+	// Notebooks API
+	mux.HandleFunc("GET /api/notebooks", notesHandler.ListNotebooks)
+	mux.HandleFunc("POST /api/notebooks", notesHandler.CreateNotebook)
+	mux.HandleFunc("PATCH /api/notebooks/{id}", notesHandler.UpdateNotebook)
+	mux.HandleFunc("PUT /api/notebooks/{id}", notesHandler.UpdateNotebook)
+	mux.HandleFunc("DELETE /api/notebooks/{id}", notesHandler.DeleteNotebook)
 
 	// Embedded SPA static files.
 	distFS, err := fs.Sub(web.DistFS, "dist")

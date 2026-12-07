@@ -3,6 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NotesView } from "./NotesView";
 
+function emptyNotebooksResponse() {
+  return new Response(JSON.stringify({ notebooks: [] }), { status: 200 });
+}
+
 describe("NotesView", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -30,6 +34,8 @@ describe("NotesView", () => {
           { status: 200 },
         ),
       )
+      // GET /api/notebooks
+      .mockResolvedValueOnce(emptyNotebooksResponse())
       // POST /api/notes
       .mockResolvedValueOnce(
         new Response(
@@ -102,6 +108,8 @@ describe("NotesView", () => {
           { status: 200 },
         ),
       )
+      // GET /api/notebooks
+      .mockResolvedValueOnce(emptyNotebooksResponse())
       // PUT /api/notes/note-1
       .mockResolvedValueOnce(
         new Response(
@@ -184,6 +192,8 @@ describe("NotesView", () => {
           { status: 200 },
         ),
       )
+      // GET /api/notebooks
+      .mockResolvedValueOnce(emptyNotebooksResponse())
       // DELETE /api/notes/note-1
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -197,7 +207,7 @@ describe("NotesView", () => {
     await user.click(screen.getByRole("button", { name: /^delete$/i }));
     expect(screen.getByText(/delete this note/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /cancel/i }));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     // Confirm deletion
     await user.click(screen.getByRole("button", { name: /^delete$/i }));
@@ -261,6 +271,8 @@ describe("NotesView", () => {
           { status: 200 },
         ),
       )
+      // GET /api/notebooks
+      .mockResolvedValueOnce(emptyNotebooksResponse())
       // PATCH /api/notes/note-owned/visibility
       .mockResolvedValueOnce(
         new Response(
@@ -337,6 +349,8 @@ describe("NotesView", () => {
           { status: 200 },
         ),
       )
+      // GET /api/notebooks
+      .mockResolvedValueOnce(emptyNotebooksResponse())
       // PUT /api/notes/note-1 after tag edits
       .mockResolvedValueOnce(
         new Response(
@@ -426,6 +440,244 @@ describe("NotesView", () => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/notes?q=milk&tag=weekly",
         expect.objectContaining({ credentials: "same-origin" }),
+      );
+    });
+  });
+
+  it("renders Private and Household Spaces, collapsible nested Notebooks, and Pinned Notes", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            notes: [
+              {
+                id: "note-pin",
+                owner_id: "m-1",
+                title: "Daily Focus",
+                body: "Top priority",
+                kind: "document",
+                space: "private",
+                is_pinned: true,
+                visibility: "private",
+                created_at: "2026-12-05T12:00:00Z",
+                updated_at: "2026-12-05T12:00:00Z",
+              },
+              {
+                id: "note-nested",
+                owner_id: "m-1",
+                title: "Q1 Goals",
+                body: "Ship workspace",
+                kind: "database",
+                space: "private",
+                parent_notebook_id: "nb-2",
+                is_pinned: false,
+                visibility: "private",
+                created_at: "2026-12-05T12:00:00Z",
+                updated_at: "2026-12-05T12:00:00Z",
+              },
+              {
+                id: "note-house",
+                owner_id: "m-1",
+                title: "Meal Plan",
+                body: "Tacos",
+                kind: "canvas",
+                space: "household",
+                parent_notebook_id: "nb-3",
+                is_pinned: false,
+                visibility: "household_edit",
+                created_at: "2026-12-05T12:00:00Z",
+                updated_at: "2026-12-05T12:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            notebooks: [
+              { id: "nb-1", owner_id: "m-1", space: "private", name: "Journal", sort_order: 0 },
+              { id: "nb-2", owner_id: "m-1", space: "private", parent_id: "nb-1", name: "2026", sort_order: 0 },
+              { id: "nb-3", owner_id: "m-1", space: "household", name: "Kitchen", sort_order: 0 },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      // PATCH /api/notes/note-nested (pin)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            note: {
+              id: "note-nested",
+              owner_id: "m-1",
+              title: "Q1 Goals",
+              body: "Ship workspace",
+              kind: "database",
+              space: "private",
+              parent_notebook_id: "nb-2",
+              is_pinned: true,
+              visibility: "private",
+              created_at: "2026-12-05T12:00:00Z",
+              updated_at: "2026-12-05T12:05:00Z",
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<NotesView currentMemberId="m-1" currentMemberRole="member" />);
+
+    expect(await screen.findByText("Private Space", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("Household Space", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("Pinned", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("Journal", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("2026", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("Kitchen", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getAllByText("Q1 Goals").length).toBeGreaterThan(0);
+
+    // Collapse Journal -> hides nested 2026 notebook and Q1 Goals
+    await user.click(screen.getByRole("button", { name: /collapse notebook journal/i }));
+    expect(screen.queryByText("2026", { selector: "span" })).not.toBeInTheDocument();
+
+    // Expand Journal again -> shows 2026 and Q1 Goals
+    await user.click(screen.getByRole("button", { name: /expand notebook journal/i }));
+    expect(screen.getByText("2026", { selector: "span" })).toBeInTheDocument();
+
+    // Select Q1 Goals and pin it
+    await user.click(screen.getByRole("button", { name: /q1 goals/i }));
+    await user.click(screen.getByRole("button", { name: /pin note/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/notes/note-nested",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ is_pinned: true }),
+        }),
+      );
+    });
+  });
+
+  it("supports creating, renaming, nesting, and deleting Notebooks in the sidebar", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ notes: [] }), { status: 200 }))
+      .mockResolvedValueOnce(emptyNotebooksResponse())
+      // POST /api/notebooks (Private -> Projects)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            notebook: { id: "nb-1", owner_id: "m-1", space: "private", name: "Projects", sort_order: 0 },
+          }),
+          { status: 201 },
+        ),
+      )
+      // PATCH /api/notebooks/nb-1 (rename to Work)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            notebook: { id: "nb-1", owner_id: "m-1", space: "private", name: "Work", sort_order: 0 },
+          }),
+          { status: 200 },
+        ),
+      )
+      // DELETE /api/notebooks/nb-1
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<NotesView currentMemberId="m-1" currentMemberRole="member" />);
+
+    expect(await screen.findByText("Private Space", { selector: "span" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /new private notebook/i }));
+    const nbInput = screen.getByLabelText(/notebook name/i);
+    await user.type(nbInput, "Projects{enter}");
+
+    expect(await screen.findByText("Projects", { selector: "span" })).toBeInTheDocument();
+
+    // Rename Projects -> Work
+    await user.click(screen.getByRole("button", { name: /rename notebook projects/i }));
+    const renameInput = screen.getByLabelText("Rename notebook");
+    await user.clear(renameInput);
+    await user.type(renameInput, "Work{enter}");
+
+    expect(await screen.findByText("Work", { selector: "span" })).toBeInTheDocument();
+
+    // Delete Work
+    await user.click(screen.getByRole("button", { name: /delete notebook work/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/notebooks/nb-1",
+        expect.objectContaining({ method: "DELETE" }),
+      );
+    });
+    expect(screen.queryByText("Work")).not.toBeInTheDocument();
+  });
+
+  it("creates a unified Note with kind, Space, and Notebook", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ notes: [] }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            notebooks: [{ id: "nb-3", owner_id: "m-1", space: "household", name: "Kitchen", sort_order: 0 }],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            note: {
+              id: "note-db",
+              owner_id: "m-1",
+              title: "Pantry Inventory",
+              body: "",
+              kind: "database",
+              space: "household",
+              parent_notebook_id: "nb-3",
+              visibility: "household_edit",
+              created_at: "2026-12-05T12:00:00Z",
+              updated_at: "2026-12-05T12:00:00Z",
+            },
+          }),
+          { status: 201 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<NotesView currentMemberId="m-1" currentMemberRole="member" />);
+
+    expect(await screen.findByText("Kitchen")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/note kind/i), "database");
+    await user.selectOptions(screen.getByLabelText(/note space/i), "household");
+    await user.selectOptions(screen.getByLabelText(/note notebook/i), "nb-3");
+
+    const titleInput = screen.getByLabelText(/note title/i);
+    await user.type(titleInput, "Pantry Inventory");
+    await user.click(screen.getByRole("button", { name: /save/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/notes",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining('"kind":"database"'),
+        }),
+      );
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/notes",
+        expect.objectContaining({
+          body: expect.stringContaining('"parent_notebook_id":"nb-3"'),
+        }),
       );
     });
   });
