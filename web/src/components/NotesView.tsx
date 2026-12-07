@@ -19,6 +19,7 @@ import { TemplateGalleryModal } from "./TemplateGalleryModal";
 import { TrashModal } from "./TrashModal";
 import { NoteEditor } from "./NoteEditor";
 import { CanvasEditor } from "./CanvasEditor";
+import { DatabaseView } from "./DatabaseView";
 import { NoteGalleryView } from "./NoteGalleryView";
 import { NoteInspectorPane } from "./NoteInspectorPane";
 import { NotesSidebar } from "./NotesSidebar";
@@ -1293,7 +1294,7 @@ export function NotesView({
               )}
             </div>
 
-            {kind !== "canvas" && (
+            {kind === "document" && (
               <button
                 type="button"
                 onClick={() => setRawMode((prev) => !prev)}
@@ -1303,6 +1304,24 @@ export function NotesView({
               </button>
             )}
           </div>
+
+          {selectedNote?.parent_database_id && (
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  const parentDb = notes.find((n) => n.id === selectedNote.parent_database_id);
+                  if (parentDb) {
+                    selectNote(parentDb);
+                  }
+                }}
+                className="rounded-lg border border-stone-300 px-2.5 py-1 text-xs font-medium hover:opacity-80"
+              >
+                ← Back to{" "}
+                {notes.find((n) => n.id === selectedNote.parent_database_id)?.title ?? "Database"}
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
@@ -1444,6 +1463,23 @@ export function NotesView({
                 if (target) {
                   selectNote(target);
                 }
+              }}
+            />
+          ) : kind === "database" && selectedNote ? (
+            <DatabaseView
+              databaseNote={selectedNote}
+              allNotes={notes}
+              readOnly={!canEdit}
+              onOpenNote={(rowNote) => {
+                setNotes((prev) =>
+                  prev.some((n) => n.id === rowNote.id) ? prev : [rowNote, ...prev],
+                );
+                selectNote(rowNote);
+              }}
+              onRowNoteCreated={(rowNote) => {
+                setNotes((prev) =>
+                  prev.some((n) => n.id === rowNote.id) ? prev : [rowNote, ...prev],
+                );
               }}
             />
           ) : rawMode ? (

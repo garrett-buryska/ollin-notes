@@ -411,6 +411,13 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if kind == KindDatabase {
+		_, _ = h.pool.Exec(r.Context(), `
+			INSERT INTO database_views (database_id, name, type, config, sort_order)
+			VALUES ($1, 'Table', 'table', '{}'::jsonb, 0)
+		`, id)
+	}
+
 	n, err := h.fetchNoteByID(r.Context(), id)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to load created note")

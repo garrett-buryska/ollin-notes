@@ -72,8 +72,25 @@ func New(pool *pgxpool.Pool, coreClient *core.Client, dataDir string) http.Handl
 	mux.HandleFunc("PATCH /api/notes/{id}", notesHandler.Update)
 	mux.HandleFunc("PATCH /api/notes/{id}/visibility", notesHandler.ChangeVisibility)
 	mux.HandleFunc("DELETE /api/notes/{id}", notesHandler.Delete)
+	// Templates & Graph API
 	mux.HandleFunc("POST /api/templates/{id}/instantiate", notesHandler.InstantiateTemplate)
 	mux.HandleFunc("GET /api/graph", notesHandler.Graph)
+
+	// Databases API
+	mux.HandleFunc("GET /api/databases/{id}", notesHandler.GetDatabase)
+	mux.HandleFunc("POST /api/databases/{id}/query", notesHandler.QueryDatabase)
+	mux.HandleFunc("POST /api/databases/{id}/properties", notesHandler.CreateDatabaseProperty)
+	mux.HandleFunc("PATCH /api/databases/{id}/properties/{propId}", notesHandler.UpdateDatabaseProperty)
+	mux.HandleFunc("PUT /api/databases/{id}/properties/{propId}", notesHandler.UpdateDatabaseProperty)
+	mux.HandleFunc("DELETE /api/databases/{id}/properties/{propId}", notesHandler.DeleteDatabaseProperty)
+	mux.HandleFunc("POST /api/databases/{id}/views", notesHandler.CreateDatabaseView)
+	mux.HandleFunc("PATCH /api/databases/{id}/views/{viewId}", notesHandler.UpdateDatabaseView)
+	mux.HandleFunc("PUT /api/databases/{id}/views/{viewId}", notesHandler.UpdateDatabaseView)
+	mux.HandleFunc("DELETE /api/databases/{id}/views/{viewId}", notesHandler.DeleteDatabaseView)
+	mux.HandleFunc("POST /api/databases/{id}/rows", notesHandler.CreateDatabaseRow)
+	mux.HandleFunc("PATCH /api/databases/{id}/rows/{rowId}/properties", notesHandler.UpdateDatabaseRowProperties)
+	mux.HandleFunc("PUT /api/databases/{id}/rows/{rowId}/properties", notesHandler.UpdateDatabaseRowProperties)
+	mux.HandleFunc("DELETE /api/databases/{id}/rows/{rowId}", notesHandler.DeleteDatabaseRow)
 
 	// Notebooks API
 	mux.HandleFunc("GET /api/notebooks", notesHandler.ListNotebooks)
