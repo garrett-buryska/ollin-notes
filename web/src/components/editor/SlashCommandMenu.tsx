@@ -239,9 +239,16 @@ export function SlashCommandMenu({ editor }: SlashCommandMenuProps) {
   }, [match]);
 
   useEffect(() => {
-    if (!match || filtered.length === 0) return;
+    if (!match) return;
     const dom = editor.view.dom;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setDismissedAtPos(match.range.from);
+        setMatch(null);
+        return;
+      }
+      if (filtered.length === 0) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIndex((i) => (i + 1) % filtered.length);
@@ -255,10 +262,6 @@ export function SlashCommandMenu({ editor }: SlashCommandMenuProps) {
           item.action(editor, match.range);
           setMatch(null);
         }
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        setDismissedAtPos(match.range.from);
-        setMatch(null);
       }
     };
     dom.addEventListener("keydown", onKeyDown, true);
@@ -271,7 +274,7 @@ export function SlashCommandMenu({ editor }: SlashCommandMenuProps) {
     <div
       role="listbox"
       aria-label="Slash commands"
-      className="z-30 mt-1 max-h-64 w-72 overflow-y-auto rounded-xl border p-1.5 shadow-lg"
+      className="absolute left-4 z-30 mt-1 max-h-64 w-72 overflow-y-auto rounded-xl border p-1.5 shadow-lg"
       style={{
         borderColor: "var(--ollin-border, #e4dccb)",
         backgroundColor: "var(--ollin-surface, #fffdf8)",

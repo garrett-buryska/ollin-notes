@@ -66,7 +66,7 @@ export function SelectionToolbar({ editor }: SelectionToolbarProps) {
     <div
       role="toolbar"
       aria-label="Selection formatting toolbar"
-      className="mb-2 inline-flex flex-wrap items-center gap-1 rounded-lg border px-2 py-1 shadow-md"
+      className="absolute left-4 top-2 z-30 inline-flex flex-wrap items-center gap-1 rounded-lg border px-2 py-1 shadow-md"
       style={{
         borderColor: "var(--ollin-border, #e4dccb)",
         backgroundColor: "var(--ollin-surface, #fffdf8)",

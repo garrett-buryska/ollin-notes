@@ -139,6 +139,7 @@ export function NotesView({
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "unsaved" | "saving" | "saved" | "error">("idle");
   const savedSnapshotRef = useRef<string>("");
+  const latestDraftSnapshotRef = useRef<string>("");
   const autoSaveTimerRef = useRef<number | null>(null);
   const [updatingVisibility, setUpdatingVisibility] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -146,31 +147,51 @@ export function NotesView({
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  const clearAutoSaveTimer = useCallback(() => {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+  }, []);
+
   const buildSnapshot = useCallback(
-    (id: string, t: string, b: string, k: NoteKind, s: NoteSpace, nb: string, tg: string[]) =>
-      JSON.stringify({ id, title: t.trim(), body: b, kind: k, space: s, parentNotebookId: nb, tags: tg }),
+    (snapshot: {
+      id: string;
+      title: string;
+      body: string;
+      kind: NoteKind;
+      space: NoteSpace;
+      parentNotebookId: string;
+      tags: string[];
+    }) =>
+      JSON.stringify({
+        id: snapshot.id,
+        title: snapshot.title.trim(),
+        body: snapshot.body,
+        kind: snapshot.kind,
+        space: snapshot.space,
+        parentNotebookId: snapshot.parentNotebookId,
+        tags: snapshot.tags,
+      }),
     [],
   );
 
   const applySelectedNote = useCallback(
     (note: Note) => {
-      if (autoSaveTimerRef.current !== null) {
-        window.clearTimeout(autoSaveTimerRef.current);
-        autoSaveTimerRef.current = null;
-      }
+      clearAutoSaveTimer();
       const nextKind = note.kind ?? "document";
       const nextSpace = note.space ?? "private";
       const nextNb = note.parent_notebook_id ?? "";
       const nextTags = note.tags ?? [];
-      savedSnapshotRef.current = buildSnapshot(
-        note.id,
-        note.title,
-        note.body,
-        nextKind,
-        nextSpace,
-        nextNb,
-        nextTags,
-      );
+      savedSnapshotRef.current = buildSnapshot({
+        id: note.id,
+        title: note.title,
+        body: note.body,
+        kind: nextKind,
+        space: nextSpace,
+        parentNotebookId: nextNb,
+        tags: nextTags,
+      });
       setSaveState("idle");
       setSelectedId(note.id);
       setIsCreating(false);
@@ -185,7 +206,7 @@ export function NotesView({
       setTagInput("");
       setConfirmDelete(false);
     },
-    [buildSnapshot],
+    [buildSnapshot, clearAutoSaveTimer],
   );
 
   const fetchNotebooks = useCallback(async () => {
@@ -401,10 +422,7 @@ export function NotesView({
   }
 
   function startNewNote() {
-    if (autoSaveTimerRef.current !== null) {
-      window.clearTimeout(autoSaveTimerRef.current);
-      autoSaveTimerRef.current = null;
-    }
+    clearAutoSaveTimer();
     savedSnapshotRef.current = "";
     setSaveState("idle");
     setSelectedId(null);
@@ -572,10 +590,19 @@ export function NotesView({
         return;
       }
 
-      if (autoSaveTimerRef.current !== null) {
-        window.clearTimeout(autoSaveTimerRef.current);
-        autoSaveTimerRef.current = null;
-      }
+      clearAutoSaveTimer();
+
+      const requestSnapshot = isCreating || !selectedId
+        ? ""
+        : buildSnapshot({
+            id: selectedId,
+            title: trimmedTitle,
+            body,
+            kind,
+            space,
+            parentNotebookId,
+            tags,
+          });
 
       setSaving(true);
       setSaveState("saving");
@@ -609,15 +636,16 @@ export function NotesView({
         const nextSpace = data.note.space ?? "private";
         const nextNb = data.note.parent_notebook_id ?? "";
         const nextTags = data.note.tags ?? [];
-        savedSnapshotRef.current = buildSnapshot(
-          data.note.id,
-          data.note.title,
-          data.note.body,
-          nextKind,
-          nextSpace,
-          nextNb,
-          nextTags,
-        );
+        const responseSnapshot = buildSnapshot({
+          id: data.note.id,
+          title: data.note.title,
+          body: data.note.body,
+          kind: nextKind,
+          space: nextSpace,
+          parentNotebookId: nextNb,
+          tags: nextTags,
+        });
+        savedSnapshotRef.current = responseSnapshot;
         if (isNew) {
           setNotes((prev) => [data.note, ...prev]);
           setSelectedId(data.note.id);
@@ -625,15 +653,23 @@ export function NotesView({
         } else {
           setNotes((prev) => prev.map((n) => (n.id === data.note.id ? data.note : n)));
         }
-        setTitle(data.note.title);
-        setBody(data.note.body);
-        setKind(nextKind);
-        setSpace(nextSpace);
-        setParentNotebookId(nextNb);
-        setIsPinned(Boolean(data.note.is_pinned));
-        setVisibility(data.note.visibility);
-        setTags(nextTags);
-        setSaveState("saved");
+
+        // Only update form fields if the user hasn't typed newer edits while the request was in flight.
+        const hasNewerEdits =
+          !isNew && latestDraftSnapshotRef.current !== "" && latestDraftSnapshotRef.current !== requestSnapshot;
+        if (!hasNewerEdits) {
+          setTitle(data.note.title);
+          setBody(data.note.body);
+          setKind(nextKind);
+          setSpace(nextSpace);
+          setParentNotebookId(nextNb);
+          setIsPinned(Boolean(data.note.is_pinned));
+          setVisibility(data.note.visibility);
+          setTags(nextTags);
+          setSaveState("saved");
+        } else {
+          setSaveState("unsaved");
+        }
         if (!silent) {
           setStatusMessage("Saved");
         }
@@ -648,6 +684,7 @@ export function NotesView({
       body,
       buildSnapshot,
       canEdit,
+      clearAutoSaveTimer,
       isCreating,
       isPinned,
       kind,
@@ -667,15 +704,16 @@ export function NotesView({
   useEffect(() => {
     if (isCreating || !selectedId || !canEdit) return;
     if (!title.trim()) return;
-    const currentSnapshot = buildSnapshot(
-      selectedId,
+    const currentSnapshot = buildSnapshot({
+      id: selectedId,
       title,
       body,
       kind,
       space,
       parentNotebookId,
       tags,
-    );
+    });
+    latestDraftSnapshotRef.current = currentSnapshot;
     if (currentSnapshot === savedSnapshotRef.current) return;
 
     setSaveState("unsaved");

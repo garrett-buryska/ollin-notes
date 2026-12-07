@@ -54,6 +54,16 @@ describe("NoteEditor rich blocks", () => {
     const toc = screen.getByRole("navigation", { name: /table of contents/i });
     expect(toc).toHaveTextContent("Project Plan");
     expect(toc).toHaveTextContent("Overview");
+
+    // Verify Markdown round-trip fidelity when Callout variant is changed
+    const calloutSelect = screen.getByLabelText(/callout type/i);
+    await userEvent.selectOptions(calloutSelect, "tip");
+    const lastMarkdown = onChange.mock.calls.at(-1)?.[0] as string;
+    expect(lastMarkdown).toContain("[[toc]]");
+    expect(lastMarkdown).toContain("> [!TIP]");
+    expect(lastMarkdown).toContain(":::toggle Troubleshooting steps");
+    expect(lastMarkdown).toContain("| Feature | Status |");
+    expect(lastMarkdown).toContain(":::bookmark[Ollin Docs](https://ollin.local/docs)");
   });
 
   it("renders syntax-highlighted Code Block with language selector and copy button, LaTeX Math, and Mermaid Diagrams", async () => {
