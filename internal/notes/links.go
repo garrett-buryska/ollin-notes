@@ -109,6 +109,11 @@ func (h *Handler) resolveDanglingLinksToNote(ctx context.Context, targetID, targ
 	`, targetID, targetTitle, actorID)
 }
 
+// SyncLinksForNote extracts [[wiki-links]] from body, updates note_links, and resolves dangling links.
+func (h *Handler) SyncLinksForNote(ctx context.Context, sourceID, sourceTitle, body string, member auth.Member) error {
+	return h.syncNoteLinks(ctx, sourceID, sourceTitle, body, member)
+}
+
 func (h *Handler) syncNoteLinks(ctx context.Context, sourceID, sourceTitle, body string, member auth.Member) error {
 	if _, err := h.pool.Exec(ctx, `DELETE FROM note_links WHERE source_note_id = $1::uuid`, sourceID); err != nil {
 		return err

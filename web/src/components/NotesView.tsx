@@ -13,7 +13,13 @@ import {
   type WorkspaceLayout,
 } from "../lib/appearance";
 import { CommandPalette } from "./CommandPalette";
+import { ImportModal } from "./ImportModal";
 import { GraphView } from "./GraphView";
+import {
+  exportNotebookUrl,
+  exportNoteUrl,
+  triggerExportDownload,
+} from "../lib/portability";
 import { VersionHistoryDrawer } from "./VersionHistoryDrawer";
 import { TemplateGalleryModal } from "./TemplateGalleryModal";
 import { TrashModal } from "./TrashModal";
@@ -136,6 +142,8 @@ export function NotesView({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const [notes, setNotes] = useState<Note[]>([]);
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
@@ -1012,6 +1020,12 @@ export function NotesView({
         onCreateNotebook={handleCreateNotebook}
         onRenameNotebook={handleRenameNotebook}
         onDeleteNotebook={handleDeleteNotebook}
+        onExportNotebook={(nb, format) => {
+          const ext = format === "html" ? "html" : "zip";
+          void triggerExportDownload(exportNotebookUrl(nb.id, format), `${nb.name}.${ext}`).catch(
+            (err) => setError(err instanceof Error ? err.message : "Export failed"),
+          );
+        }}
       />
     );
   }
@@ -1110,6 +1124,18 @@ export function NotesView({
             }}
           >
             Templates
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="ollin-no-print rounded-lg border px-3 py-2 text-xs font-medium transition-colors hover:opacity-80"
+            style={{
+              borderColor: "var(--ollin-border)",
+              backgroundColor: "var(--ollin-surface)",
+              color: "var(--ollin-ink)",
+            }}
+          >
+            Import
           </button>
           <button
             type="button"
@@ -1372,14 +1398,85 @@ export function NotesView({
             </select>
 
             {!isCreating && selectedId && (
-              <button
-                type="button"
-                aria-label="Version history"
-                onClick={() => setHistoryOpen(true)}
-                className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
-              >
-                History
-              </button>
+              <>
+                <button
+                  type="button"
+                  aria-label="Version history"
+                  onClick={() => setHistoryOpen(true)}
+                  className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                >
+                  History
+                </button>
+                <div className="ollin-no-print relative">
+                  <button
+                    type="button"
+                    aria-label="Export note"
+                    onClick={() => setExportMenuOpen((prev) => !prev)}
+                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+                  >
+                    Export
+                  </button>
+                  {exportMenuOpen && (
+                    <div className="absolute right-0 z-20 mt-1 w-36 rounded-lg border border-stone-200 bg-white py-1 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void triggerExportDownload(
+                            exportNoteUrl(selectedId, "md"),
+                            `${title || "note"}.md`,
+                          ).catch((err) =>
+                            setError(err instanceof Error ? err.message : "Export failed"),
+                          );
+                        }}
+                        className="block w-full px-3 py-1.5 text-left text-xs text-stone-700 hover:bg-stone-100"
+                      >
+                        Export .md
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void triggerExportDownload(
+                            exportNoteUrl(selectedId, "zip"),
+                            `${title || "note"}.zip`,
+                          ).catch((err) =>
+                            setError(err instanceof Error ? err.message : "Export failed"),
+                          );
+                        }}
+                        className="block w-full px-3 py-1.5 text-left text-xs text-stone-700 hover:bg-stone-100"
+                      >
+                        Export .zip
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void triggerExportDownload(
+                            exportNoteUrl(selectedId, "html"),
+                            `${title || "note"}.html`,
+                          ).catch((err) =>
+                            setError(err instanceof Error ? err.message : "Export failed"),
+                          );
+                        }}
+                        className="block w-full px-3 py-1.5 text-left text-xs text-stone-700 hover:bg-stone-100"
+                      >
+                        Export .html
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          window.print();
+                        }}
+                        className="block w-full px-3 py-1.5 text-left text-xs text-stone-700 hover:bg-stone-100"
+                      >
+                        Print / PDF
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
             )}
 
             {!isCreating && selectedId && canEdit && (
@@ -1735,6 +1832,25 @@ export function NotesView({
           }}
         />
       )}
+      <ImportModal
+        open={importOpen}
+        notebooks={notebooks}
+        onClose={() => setImportOpen(false)}
+        onImported={(result) => {
+          if (result.notebooks.length > 0) {
+            setNotebooks((prev) => [...prev, ...result.notebooks]);
+          }
+          if (result.notes.length > 0) {
+            setNotes((prev) => [...result.notes, ...prev]);
+            selectNote(result.notes[0]);
+          }
+          setStatusMessage(
+            `Imported ${result.notes.length} note${result.notes.length === 1 ? "" : "s"}${
+              result.attachments_count > 0 ? ` and ${result.attachments_count} attachment(s)` : ""
+            }.`,
+          );
+        }}
+      />
       <CommandPalette
         open={paletteOpen}
         notes={notes}

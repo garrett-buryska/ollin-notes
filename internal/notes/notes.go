@@ -196,7 +196,8 @@ func (h *Handler) fetchNoteByID(ctx context.Context, id string) (Note, error) {
 	return slice[0], nil
 }
 
-func normalizeTags(raw []string) []string {
+// NormalizeTags lowercases, trims, and deduplicates a slice of tags.
+func NormalizeTags(raw []string) []string {
 	seen := make(map[string]struct{}, len(raw))
 	out := make([]string, 0, len(raw))
 	for _, t := range raw {
@@ -211,6 +212,10 @@ func normalizeTags(raw []string) []string {
 		out = append(out, clean)
 	}
 	return out
+}
+
+func normalizeTags(raw []string) []string {
+	return NormalizeTags(raw)
 }
 
 func (h *Handler) fetchAccessibleNote(w http.ResponseWriter, r *http.Request, member auth.Member) (Note, bool) {

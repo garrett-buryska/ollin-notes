@@ -22,13 +22,18 @@ const (
 	SpaceHousehold Space = "household"
 )
 
-func parseSpace(raw string) (Space, bool) {
+// ParseSpace validates a Space string ("private" or "household").
+func ParseSpace(raw string) (Space, bool) {
 	switch Space(raw) {
 	case SpacePrivate, SpaceHousehold:
 		return Space(raw), true
 	default:
 		return "", false
 	}
+}
+
+func parseSpace(raw string) (Space, bool) {
+	return ParseSpace(raw)
 }
 
 // Notebook represents a hierarchical folder inside a Space.

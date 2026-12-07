@@ -12,6 +12,7 @@ import (
 	"github.com/garrett-buryska/ollin-notes/internal/core"
 	"github.com/garrett-buryska/ollin-notes/internal/httpx"
 	"github.com/garrett-buryska/ollin-notes/internal/notes"
+	"github.com/garrett-buryska/ollin-notes/internal/portability"
 	"github.com/garrett-buryska/ollin-notes/web"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -22,6 +23,7 @@ func New(pool *pgxpool.Pool, coreClient *core.Client, dataDir string) http.Handl
 	notesHandler := notes.NewHandler(pool, coreClient)
 	appearanceHandler := appearance.NewHandler(pool)
 	attachmentsHandler := attachments.NewHandler(pool, dataDir)
+	portabilityHandler := portability.NewHandler(pool, notesHandler, dataDir)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if pool != nil {
@@ -116,6 +118,11 @@ func New(pool *pgxpool.Pool, coreClient *core.Client, dataDir string) http.Handl
 	mux.HandleFunc("POST /api/attachments", attachmentsHandler.Upload)
 	mux.HandleFunc("GET /api/attachments/{id}", attachmentsHandler.Download)
 	mux.HandleFunc("DELETE /api/attachments/{id}", attachmentsHandler.Delete)
+
+	// Import & Export API
+	mux.HandleFunc("POST /api/import", portabilityHandler.Import)
+	mux.HandleFunc("GET /api/notes/{id}/export", portabilityHandler.ExportNote)
+	mux.HandleFunc("GET /api/notebooks/{id}/export", portabilityHandler.ExportNotebook)
 
 	// Embedded SPA static files.
 	distFS, err := fs.Sub(web.DistFS, "dist")

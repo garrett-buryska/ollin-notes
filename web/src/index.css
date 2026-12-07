@@ -295,3 +295,41 @@ body {
   color: var(--ollin-accent);
   text-decoration: underline;
 }
+
+@media print {
+  @page {
+    margin: 1.5cm;
+  }
+
+  body,
+  .ollin-paper-surface {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #111111 !important;
+  }
+
+  aside,
+  header,
+  nav,
+  .ollin-no-print,
+  .ollin-inspector-pane,
+  .editor-toolbar,
+  [role="dialog"] {
+    display: none !important;
+  }
+
+  .ollin-workspace-main,
+  .ollin-note-page {
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .tiptap-wrapper .tiptap {
+    color: #111111 !important;
+  }
+}

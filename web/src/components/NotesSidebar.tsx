@@ -27,6 +27,7 @@ interface NotesSidebarProps {
   onCreateNotebook: (name: string, space: NoteSpace, parentId?: string) => Promise<void>;
   onRenameNotebook: (id: string, name: string) => Promise<void>;
   onDeleteNotebook: (id: string) => Promise<void>;
+  onExportNotebook?: (notebook: Notebook, format: "zip" | "html") => void;
 }
 
 interface TagTreeNode {
@@ -95,8 +96,10 @@ export function NotesSidebar({
   onCreateNotebook,
   onRenameNotebook,
   onDeleteNotebook,
+  onExportNotebook,
 }: NotesSidebarProps) {
   const [collapsedNotebooks, setCollapsedNotebooks] = useState<Record<string, boolean>>({});
+  const [exportMenuNotebookId, setExportMenuNotebookId] = useState<string | null>(null);
   const [collapsedTags, setCollapsedTags] = useState<Record<string, boolean>>({});
   const [creatingNotebookTarget, setCreatingNotebookTarget] = useState<{
     space: NoteSpace;
@@ -270,6 +273,44 @@ export function NotesSidebar({
                   >
                     ✎
                   </button>
+                  {onExportNotebook && (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        aria-label={`Export notebook ${nb.name}`}
+                        onClick={() =>
+                          setExportMenuNotebookId((prev) => (prev === nb.id ? null : nb.id))
+                        }
+                        className="rounded px-1 text-[10px] text-stone-500 hover:bg-stone-200 hover:text-stone-900"
+                      >
+                        ⤓
+                      </button>
+                      {exportMenuNotebookId === nb.id && (
+                        <div className="absolute right-0 z-20 mt-1 w-28 rounded-md border border-stone-200 bg-white py-1 shadow-lg">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExportMenuNotebookId(null);
+                              onExportNotebook(nb, "zip");
+                            }}
+                            className="block w-full px-2.5 py-1 text-left text-[11px] text-stone-700 hover:bg-stone-100"
+                          >
+                            Export .zip
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExportMenuNotebookId(null);
+                              onExportNotebook(nb, "html");
+                            }}
+                            className="block w-full px-2.5 py-1 text-left text-[11px] text-stone-700 hover:bg-stone-100"
+                          >
+                            Export .html
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {canDeleteNotebook(nb) && (
                     <button
                       type="button"
