@@ -41,3 +41,30 @@ if (typeof Element !== "undefined" && typeof Element.prototype.getClientRects !=
   Element.prototype.getClientRects = () =>
     ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} }) as unknown as DOMRectList;
 }
+
+if (typeof HTMLCanvasElement !== "undefined") {
+  const noop = () => {};
+  HTMLCanvasElement.prototype.getContext = (() => ({
+    clearRect: noop,
+    fillRect: noop,
+    save: noop,
+    restore: noop,
+    translate: noop,
+    scale: noop,
+    beginPath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    arc: noop,
+    fill: noop,
+    stroke: noop,
+    fillText: noop,
+    setTransform: noop,
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    font: "",
+    textAlign: "center",
+    textBaseline: "top",
+    globalAlpha: 1,
+  })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+}

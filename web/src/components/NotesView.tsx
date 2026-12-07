@@ -11,6 +11,7 @@ import {
   type LayoutState,
   type WorkspaceLayout,
 } from "../lib/appearance";
+import { GraphView } from "./GraphView";
 import { NoteEditor } from "./NoteEditor";
 import { NoteGalleryView } from "./NoteGalleryView";
 import { NoteInspectorPane } from "./NoteInspectorPane";
@@ -52,6 +53,17 @@ export interface Note {
   visibility: NoteVisibility;
   tags?: string[];
   created_at: string;
+  updated_at: string;
+}
+
+export interface BacklinkItem {
+  id: string;
+  title: string;
+  kind?: NoteKind;
+  space?: NoteSpace;
+  visibility: NoteVisibility;
+  owner_username?: string;
+  snippet?: string;
   updated_at: string;
 }
 
@@ -113,6 +125,7 @@ export function NotesView({
 
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [galleryEditing, setGalleryEditing] = useState(false);
+  const [graphOpen, setGraphOpen] = useState(false);
 
   const [notes, setNotes] = useState<Note[]>([]);
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
@@ -135,6 +148,7 @@ export function NotesView({
   const [activeQuery, setActiveQuery] = useState("");
   const [activeTag, setActiveTag] = useState("");
   const [knownTags, setKnownTags] = useState<string[]>([]);
+  const [backlinks, setBacklinks] = useState<BacklinkItem[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "unsaved" | "saving" | "saved" | "error">("idle");
@@ -271,6 +285,28 @@ export function NotesView({
       active = false;
     };
   }, [fetchNotes, fetchNotebooks]);
+
+  useEffect(() => {
+    if (!selectedId || isCreating) {
+      setBacklinks([]);
+      return;
+    }
+    let active = true;
+    Promise.resolve(fetch(`/api/notes/${selectedId}/backlinks`, { credentials: "same-origin" }))
+      .then((res) => {
+        if (!res || !res.ok) return null;
+        return res.json() as Promise<{ backlinks?: BacklinkItem[] }>;
+      })
+      .then((data) => {
+        if (active && data) {
+          setBacklinks(data.backlinks ?? []);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedId, isCreating]);
 
   const selectedNote = useMemo(
     () => notes.find((n) => n.id === selectedId) ?? null,
@@ -419,6 +455,43 @@ export function NotesView({
     updateLayoutState({
       split_note_id: currentSplit === noteId ? "" : noteId,
     });
+  }
+
+  async function handleNavigateWikiLink(targetTitle: string) {
+    const trimmed = targetTitle.trim();
+    if (!trimmed) return;
+    const existing = notes.find(
+      (n) => n.title.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (existing) {
+      selectNote(existing);
+      return;
+    }
+
+    setError(null);
+    try {
+      const res = await fetch("/api/notes", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: trimmed,
+          body: "",
+          kind: "document",
+          space,
+          visibility: space === "household" ? "household_edit" : "private",
+        }),
+      });
+      if (!res.ok) {
+        setError(await readErrorMessage(res, "Failed to create linked note"));
+        return;
+      }
+      const data = (await res.json()) as { note: Note };
+      setNotes((prev) => [data.note, ...prev]);
+      selectNote(data.note);
+    } catch {
+      setError("Unable to reach server");
+    }
   }
 
   function startNewNote() {
@@ -918,7 +991,23 @@ export function NotesView({
           />
           <button
             type="button"
-            onClick={startNewNote}
+            aria-pressed={graphOpen}
+            onClick={() => setGraphOpen((prev) => !prev)}
+            className="rounded-lg border px-3 py-2 text-xs font-medium transition-colors hover:opacity-80"
+            style={{
+              borderColor: "var(--ollin-border)",
+              backgroundColor: graphOpen ? "var(--ollin-accent)" : "var(--ollin-surface)",
+              color: graphOpen ? "var(--ollin-accent-ink)" : "var(--ollin-ink)",
+            }}
+          >
+            Graph
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setGraphOpen(false);
+              startNewNote();
+            }}
             className="rounded-lg bg-stone-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-stone-800"
           >
             New Note
@@ -938,7 +1027,20 @@ export function NotesView({
         />
       )}
 
-      {workspaceLayout === "card-gallery" && !galleryEditing ? (
+      {graphOpen ? (
+        <GraphView
+          activeNoteId={selectedId}
+          availableTags={availableTags}
+          onSelectNote={(noteId) => {
+            const target = notes.find((n) => n.id === noteId);
+            if (target) {
+              selectNote(target);
+              setGraphOpen(false);
+            }
+          }}
+          onClose={() => setGraphOpen(false)}
+        />
+      ) : workspaceLayout === "card-gallery" && !galleryEditing ? (
         <NoteGalleryView
           notes={notes}
           notebooks={notebooks}
@@ -1164,7 +1266,14 @@ export function NotesView({
               className="w-full rounded-xl border border-stone-300 bg-stone-50 p-4 font-mono text-sm text-stone-900 focus:border-stone-900 focus:bg-white focus:outline-none"
             />
           ) : (
-            <NoteEditor value={body} onChange={setBody} readOnly={!canEdit} noteId={selectedNote?.id} />
+            <NoteEditor
+              value={body}
+              onChange={setBody}
+              readOnly={!canEdit}
+              noteId={selectedNote?.id}
+              availableNotes={notes}
+              onNavigateWikiLink={(targetTitle) => void handleNavigateWikiLink(targetTitle)}
+            />
           )}
 
           {error && (
@@ -1260,6 +1369,11 @@ export function NotesView({
             note={selectedNote}
             draft={{ body, kind, space, parentNotebookId, visibility, tags }}
             notebooks={notebooks}
+            backlinks={backlinks}
+            onSelectBacklink={(targetId) => {
+              const found = notes.find((n) => n.id === targetId);
+              if (found) selectNote(found);
+            }}
           />
         )}
       </div>

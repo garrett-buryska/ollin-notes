@@ -7,6 +7,10 @@ function emptyNotebooksResponse() {
   return new Response(JSON.stringify({ notebooks: [] }), { status: 200 });
 }
 
+function emptyBacklinksResponse() {
+  return new Response(JSON.stringify({ backlinks: [] }), { status: 200 });
+}
+
 describe("NotesView", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -36,6 +40,8 @@ describe("NotesView", () => {
       )
       // GET /api/notebooks
       .mockResolvedValueOnce(emptyNotebooksResponse())
+      // GET /api/notes/note-1/backlinks
+      .mockResolvedValueOnce(emptyBacklinksResponse())
       // POST /api/notes
       .mockResolvedValueOnce(
         new Response(
@@ -110,6 +116,8 @@ describe("NotesView", () => {
       )
       // GET /api/notebooks
       .mockResolvedValueOnce(emptyNotebooksResponse())
+      // GET /api/notes/note-1/backlinks
+      .mockResolvedValueOnce(emptyBacklinksResponse())
       // PUT /api/notes/note-1
       .mockResolvedValueOnce(
         new Response(
@@ -194,6 +202,8 @@ describe("NotesView", () => {
       )
       // GET /api/notebooks
       .mockResolvedValueOnce(emptyNotebooksResponse())
+      // GET /api/notes/note-1/backlinks
+      .mockResolvedValueOnce(emptyBacklinksResponse())
       // DELETE /api/notes/note-1
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -207,7 +217,7 @@ describe("NotesView", () => {
     await user.click(screen.getByRole("button", { name: /^delete$/i }));
     expect(screen.getByText(/delete this note/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /cancel/i }));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
 
     // Confirm deletion
     await user.click(screen.getByRole("button", { name: /^delete$/i }));
@@ -351,6 +361,8 @@ describe("NotesView", () => {
       )
       // GET /api/notebooks
       .mockResolvedValueOnce(emptyNotebooksResponse())
+      // GET /api/notes/note-1/backlinks
+      .mockResolvedValueOnce(emptyBacklinksResponse())
       // PUT /api/notes/note-1 after tag edits
       .mockResolvedValueOnce(
         new Response(
@@ -729,6 +741,7 @@ describe("NotesView", () => {
         ),
       )
       .mockResolvedValueOnce(emptyNotebooksResponse())
+      .mockResolvedValueOnce(emptyBacklinksResponse())
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({

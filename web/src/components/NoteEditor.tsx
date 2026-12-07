@@ -21,12 +21,16 @@ import { TableOfContentsExtension } from "./editor/TableOfContentsExtension";
 import { ToggleExtension } from "./editor/ToggleExtension";
 import { SelectionToolbar } from "./editor/SelectionToolbar";
 import { SlashCommandMenu } from "./editor/SlashCommandMenu";
+import { WikiLinkExtension } from "./editor/WikiLinkExtension";
+import { WikiLinkMenu, type WikiLinkCandidate } from "./editor/WikiLinkMenu";
 
 interface NoteEditorProps {
   value: string;
   onChange: (markdown: string) => void;
   readOnly?: boolean;
   noteId?: string;
+  availableNotes?: WikiLinkCandidate[];
+  onNavigateWikiLink?: (targetTitle: string) => void;
 }
 
 interface MarkdownStorage {
@@ -45,6 +49,8 @@ export function NoteEditor({
   onChange,
   readOnly = false,
   noteId,
+  availableNotes = [],
+  onNavigateWikiLink,
 }: NoteEditorProps) {
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
@@ -78,6 +84,7 @@ export function NoteEditor({
       BlockMathExtension,
       MediaExtension,
       MermaidExtension,
+      WikiLinkExtension,
       Markdown.configure({
         html: false,
         tightLists: true,
@@ -452,6 +459,14 @@ export function NoteEditor({
 
       <div
         data-editor-dropzone
+        onClick={(e) => {
+          const targetEl = (e.target as HTMLElement | null)?.closest("[data-wiki-link]");
+          const linkTarget = targetEl?.getAttribute("data-wiki-link");
+          if (linkTarget && onNavigateWikiLink) {
+            e.preventDefault();
+            onNavigateWikiLink(linkTarget);
+          }
+        }}
         onDragOver={(e) => {
           if (readOnly || !noteId) return;
           e.preventDefault();
@@ -480,6 +495,7 @@ export function NoteEditor({
             onStartVoiceMemo={noteId ? () => void startVoiceMemo() : undefined}
           />
         )}
+        {!readOnly && <WikiLinkMenu editor={editor} notes={availableNotes} />}
       </div>
     </div>
   );

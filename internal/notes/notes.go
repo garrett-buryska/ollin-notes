@@ -262,7 +262,10 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		FROM notes
 		WHERE deleted_at IS NULL
 		  AND (owner_id = $1 OR visibility IN ('household_view', 'household_edit'))
-		  AND ($2 = '' OR $2 = ANY(tags))
+		  AND ($2 = '' OR EXISTS (
+		      SELECT 1 FROM unnest(tags) AS t
+		      WHERE t = $2 OR LEFT(t, LENGTH($2) + 1) = $2 || '/'
+		  ))
 		  AND ($3 = '' OR search_vector @@ websearch_to_tsquery('english', $3))
 		  AND ($4 = '' OR space = $4)
 		  AND ($5 = '' OR kind = $5)
@@ -376,7 +379,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	isPinned := input.IsPinned != nil && *input.IsPinned
 	isTemplate := input.IsTemplate != nil && *input.IsTemplate
-	tags := normalizeTags(input.Tags)
+	tags := mergeTagsForSave(nil, "", input.Tags, body)
 
 	var id string
 	err := h.pool.QueryRow(r.Context(), `
@@ -392,6 +395,11 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		isPinned, isTemplate, string(vis), tags).Scan(&id)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to create note")
+		return
+	}
+
+	if err := h.syncNoteLinks(r.Context(), id, *input.Title, body, member); err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to index note links")
 		return
 	}
 
@@ -525,10 +533,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		nextVis = parsed
 	}
 
-	nextTags := existing.Tags
-	if input.Tags != nil {
-		nextTags = normalizeTags(input.Tags)
-	}
+	nextTags := mergeTagsForSave(existing.Tags, existing.Body, input.Tags, nextBody)
 	nextPinned := existing.IsPinned
 	if input.IsPinned != nil {
 		nextPinned = *input.IsPinned
@@ -548,6 +553,11 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		nextPinned, nextTemplate, string(nextVis), nextTags, member.ID, member.Username, existing.ID)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to update note")
+		return
+	}
+
+	if err := h.syncNoteLinks(r.Context(), existing.ID, nextTitle, nextBody, member); err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "failed to index note links")
 		return
 	}
 

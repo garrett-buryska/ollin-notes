@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { Note, NoteKind, NoteSpace, NoteVisibility, Notebook } from "./NotesView";
+import type { BacklinkItem, Note, NoteKind, NoteSpace, NoteVisibility, Notebook } from "./NotesView";
 
 export interface NoteInspectorDraft {
   body: string;
@@ -14,6 +14,8 @@ interface NoteInspectorPaneProps {
   note: Note | null;
   draft: NoteInspectorDraft;
   notebooks: Notebook[];
+  backlinks?: BacklinkItem[];
+  onSelectBacklink?: (noteId: string) => void;
 }
 
 interface HeadingItem {
@@ -42,6 +44,8 @@ export function NoteInspectorPane({
   note,
   draft,
   notebooks,
+  backlinks = [],
+  onSelectBacklink,
 }: NoteInspectorPaneProps) {
   const { body, kind, space, parentNotebookId, visibility, tags } = draft;
   const headings = useMemo(() => extractHeadings(body), [body]);
@@ -145,6 +149,44 @@ export function NoteInspectorPane({
             </div>
           )}
         </dl>
+      </div>
+
+      <div className="space-y-1.5 border-t pt-3" style={{ borderColor: "var(--ollin-border)" }}>
+        <h3
+          className="text-[11px] font-semibold uppercase tracking-wider"
+          style={{ color: "var(--ollin-ink-muted)" }}
+        >
+          Backlinks ({backlinks.length})
+        </h3>
+        {backlinks.length === 0 ? (
+          <p style={{ color: "var(--ollin-ink-muted)" }}>No backlinks yet</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {backlinks.map((bl) => (
+              <li key={bl.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelectBacklink?.(bl.id)}
+                  className="w-full rounded-lg p-2 text-left transition-colors hover:opacity-80"
+                  style={{
+                    backgroundColor: "var(--ollin-surface-muted)",
+                    color: "var(--ollin-ink)",
+                  }}
+                >
+                  <div className="truncate font-medium">{bl.title}</div>
+                  {bl.snippet && (
+                    <div
+                      className="mt-0.5 line-clamp-2 text-[11px]"
+                      style={{ color: "var(--ollin-ink-muted)" }}
+                    >
+                      {bl.snippet}
+                    </div>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </aside>
   );

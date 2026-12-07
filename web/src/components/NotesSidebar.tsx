@@ -29,6 +29,52 @@ interface NotesSidebarProps {
   onDeleteNotebook: (id: string) => Promise<void>;
 }
 
+interface TagTreeNode {
+  name: string;
+  fullPath: string;
+  children: TagTreeNode[];
+}
+
+function buildTagTree(tags: string[]): TagTreeNode[] {
+  const rootMap = new Map<string, TagTreeNode>();
+
+  function getOrCreate(map: Map<string, TagTreeNode>, name: string, fullPath: string): TagTreeNode {
+    let existing = map.get(name);
+    if (!existing) {
+      existing = { name, fullPath, children: [] };
+      map.set(name, existing);
+    }
+    return existing;
+  }
+
+  for (const raw of tags) {
+    const parts = raw.split("/").filter(Boolean);
+    if (parts.length === 0) continue;
+    let currentMap = rootMap;
+    let prefix = "";
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      prefix = prefix ? `${prefix}/${part}` : part;
+      const node = getOrCreate(currentMap, part, prefix);
+      if (i < parts.length - 1) {
+        const childMap = new Map<string, TagTreeNode>();
+        for (const c of node.children) {
+          childMap.set(c.name, c);
+        }
+        const nextPart = parts[i + 1];
+        const nextPrefix = `${prefix}/${nextPart}`;
+        const childNode = getOrCreate(childMap, nextPart, nextPrefix);
+        node.children = Array.from(childMap.values()).sort((a, b) =>
+          a.name.localeCompare(b.name),
+        );
+        currentMap = new Map<string, TagTreeNode>([[nextPart, childNode]]);
+      }
+    }
+  }
+
+  return Array.from(rootMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function NotesSidebar({
   notes,
   notebooks,
@@ -51,6 +97,7 @@ export function NotesSidebar({
   onDeleteNotebook,
 }: NotesSidebarProps) {
   const [collapsedNotebooks, setCollapsedNotebooks] = useState<Record<string, boolean>>({});
+  const [collapsedTags, setCollapsedTags] = useState<Record<string, boolean>>({});
   const [creatingNotebookTarget, setCreatingNotebookTarget] = useState<{
     space: NoteSpace;
     parentId?: string;
@@ -332,25 +379,20 @@ export function NotesSidebar({
       )}
 
       {availableTags.length > 0 && (
-        <div className="flex flex-wrap gap-1 px-1">
-          {availableTags.map((t) => {
-            const selected = activeTag === t;
-            return (
-              <button
-                key={t}
-                type="button"
-                aria-label={`Filter by tag ${t}`}
-                onClick={() => onTagFilter(t)}
-                className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                  selected
-                    ? "bg-stone-900 text-white"
-                    : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                }`}
-              >
-                #{t}
-              </button>
-            );
-          })}
+        <div className="space-y-1 border-t border-stone-100 pt-2">
+          <span className="px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+            Tags
+          </span>
+          <TagTreeList
+            nodes={buildTagTree(availableTags)}
+            activeTag={activeTag}
+            collapsedTags={collapsedTags}
+            onToggleTag={(path) =>
+              setCollapsedTags((prev) => ({ ...prev, [path]: !prev[path] }))
+            }
+            onTagFilter={onTagFilter}
+            depth={0}
+          />
         </div>
       )}
 
@@ -374,5 +416,75 @@ export function NotesSidebar({
       {renderSpaceSection("private", "Private Space")}
       {renderSpaceSection("household", "Household Space")}
     </aside>
+  );
+}
+
+function TagTreeList({
+  nodes,
+  activeTag,
+  collapsedTags,
+  onToggleTag,
+  onTagFilter,
+  depth,
+}: {
+  nodes: TagTreeNode[];
+  activeTag: string;
+  collapsedTags: Record<string, boolean>;
+  onToggleTag: (fullPath: string) => void;
+  onTagFilter: (tag: string) => void;
+  depth: number;
+}) {
+  if (nodes.length === 0) return null;
+  return (
+    <ul className="space-y-0.5">
+      {nodes.map((node) => {
+        const hasChildren = node.children.length > 0;
+        const isCollapsed = Boolean(collapsedTags[node.fullPath]);
+        const selected = activeTag === node.fullPath;
+        return (
+          <li key={node.fullPath}>
+            <div
+              className="flex items-center gap-1"
+              style={{ paddingLeft: `${depth * 12}px` }}
+            >
+              {hasChildren ? (
+                <button
+                  type="button"
+                  aria-label={isCollapsed ? `Expand tag ${node.fullPath}` : `Collapse tag ${node.fullPath}`}
+                  onClick={() => onToggleTag(node.fullPath)}
+                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] text-stone-500 hover:bg-stone-100"
+                >
+                  {isCollapsed ? "▸" : "▾"}
+                </button>
+              ) : (
+                <span className="h-4 w-4 shrink-0" />
+              )}
+              <button
+                type="button"
+                aria-label={`Filter by tag ${node.fullPath}`}
+                onClick={() => onTagFilter(node.fullPath)}
+                className={`truncate rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                  selected
+                    ? "bg-stone-900 text-white"
+                    : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                }`}
+              >
+                #{node.name}
+              </button>
+            </div>
+            {hasChildren && !isCollapsed && (
+              <TagTreeList
+                nodes={node.children}
+                activeTag={activeTag}
+                collapsedTags={collapsedTags}
+                onToggleTag={onToggleTag}
+                onTagFilter={onTagFilter}
+                depth={depth + 1}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
