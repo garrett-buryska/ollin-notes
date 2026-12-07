@@ -522,7 +522,7 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
           onDeleteNotebook={handleDeleteNotebook}
         />
 
-        <div className="space-y-4 rounded-2xl border border-stone-200 bg-white p-5">
+        <div className="ollin-paper-surface ollin-note-page space-y-4 border p-5">
           {!isCreating && !selectedId ? (
             <div className="py-12 text-center">
               <p className="text-sm text-stone-600">

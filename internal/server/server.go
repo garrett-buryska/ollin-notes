@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/garrett-buryska/ollin-notes/internal/appearance"
 	"github.com/garrett-buryska/ollin-notes/internal/auth"
 	"github.com/garrett-buryska/ollin-notes/internal/core"
 	"github.com/garrett-buryska/ollin-notes/internal/httpx"
@@ -18,6 +19,7 @@ import (
 func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 	mux := http.NewServeMux()
 	notesHandler := notes.NewHandler(pool, coreClient)
+	appearanceHandler := appearance.NewHandler(pool)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if pool != nil {
@@ -70,6 +72,11 @@ func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 	mux.HandleFunc("PATCH /api/notebooks/{id}", notesHandler.UpdateNotebook)
 	mux.HandleFunc("PUT /api/notebooks/{id}", notesHandler.UpdateNotebook)
 	mux.HandleFunc("DELETE /api/notebooks/{id}", notesHandler.DeleteNotebook)
+
+	// Appearance Profile API
+	mux.HandleFunc("GET /api/appearance", appearanceHandler.Get)
+	mux.HandleFunc("PUT /api/appearance", appearanceHandler.Update)
+	mux.HandleFunc("PATCH /api/appearance", appearanceHandler.Update)
 
 	// Embedded SPA static files.
 	distFS, err := fs.Sub(web.DistFS, "dist")

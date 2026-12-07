@@ -1,0 +1,196 @@
+export type ThemeId =
+  | "vellum-paper"
+  | "ink-linen"
+  | "sage-herbarium"
+  | "nocturne-studio"
+  | "warm-espresso"
+  | "nordic-chalk"
+  | "midnight-velvet"
+  | "custom";
+
+export type PaperTexture = "blank" | "dot-grid" | "ruled" | "subtle-grain";
+export type CornerRadius = "sharp" | "soft" | "rounded";
+export type FontPairing = "literary" | "editorial" | "atelier-mono" | "modern-sans";
+export type PageWidth = "compact" | "standard" | "wide" | "full";
+export type WorkspaceLayout = "atelier-3pane" | "focus-zen" | "split-tabs" | "card-gallery";
+
+export interface CustomTokens {
+  accent?: string;
+  surface?: string;
+  canvas?: string;
+  ink?: string;
+}
+
+export interface AppearanceProfile {
+  member_id?: string;
+  theme_id: ThemeId;
+  custom_tokens: CustomTokens;
+  paper_texture: PaperTexture;
+  corner_radius: CornerRadius;
+  font_pairing: FontPairing;
+  font_size_px: number;
+  line_height: number;
+  page_width: PageWidth;
+  workspace_layout: WorkspaceLayout;
+  updated_at?: string;
+}
+
+export const APPEARANCE_STORAGE_KEY = "ollin-notes-appearance";
+
+export const DEFAULT_APPEARANCE: AppearanceProfile = {
+  theme_id: "vellum-paper",
+  custom_tokens: {},
+  paper_texture: "blank",
+  corner_radius: "soft",
+  font_pairing: "literary",
+  font_size_px: 16,
+  line_height: 1.65,
+  page_width: "standard",
+  workspace_layout: "atelier-3pane",
+};
+
+export interface CuratedThemeMeta {
+  id: Exclude<ThemeId, "custom">;
+  name: string;
+  description: string;
+  isDark: boolean;
+  swatches: {
+    canvas: string;
+    surface: string;
+    ink: string;
+    accent: string;
+  };
+}
+
+export const CURATED_THEMES: CuratedThemeMeta[] = [
+  {
+    id: "vellum-paper",
+    name: "Vellum Paper",
+    description: "Warm archival cream with terracotta ink",
+    isDark: false,
+    swatches: { canvas: "#faf7f0", surface: "#fffdf8", ink: "#231f1b", accent: "#8c4a2f" },
+  },
+  {
+    id: "ink-linen",
+    name: "Ink & Linen",
+    description: "Crisp bookcloth linen with Prussian blue",
+    isDark: false,
+    swatches: { canvas: "#f6f4ee", surface: "#ffffff", ink: "#1c232b", accent: "#2d5a7b" },
+  },
+  {
+    id: "sage-herbarium",
+    name: "Sage Herbarium",
+    description: "Botanical parchment with pressed-moss accents",
+    isDark: false,
+    swatches: { canvas: "#f3f6f1", surface: "#fbfcf9", ink: "#1d2a22", accent: "#4a6b53" },
+  },
+  {
+    id: "nordic-chalk",
+    name: "Nordic Chalk",
+    description: "Gallery chalk white with cool slate",
+    isDark: false,
+    swatches: { canvas: "#f8f9fa", surface: "#ffffff", ink: "#1e2226", accent: "#3e5c76" },
+  },
+  {
+    id: "nocturne-studio",
+    name: "Nocturne Studio",
+    description: "Late-night charcoal with warm brass",
+    isDark: true,
+    swatches: { canvas: "#16181d", surface: "#1e2128", ink: "#eae6df", accent: "#d4a373" },
+  },
+  {
+    id: "warm-espresso",
+    name: "Warm Espresso",
+    description: "Roasted umber with copper highlights",
+    isDark: true,
+    swatches: { canvas: "#1e1815", surface: "#28201c", ink: "#f0e6dc", accent: "#c98a5b" },
+  },
+  {
+    id: "midnight-velvet",
+    name: "Midnight Velvet",
+    description: "Deep indigo-obsidian with soft lavender",
+    isDark: true,
+    swatches: { canvas: "#11131e", surface: "#191c2b", ink: "#e8eaf2", accent: "#9d8df1" },
+  },
+];
+
+export const PAPER_TEXTURES: { id: PaperTexture; label: string }[] = [
+  { id: "blank", label: "Blank" },
+  { id: "dot-grid", label: "Dot Grid" },
+  { id: "ruled", label: "Ruled" },
+  { id: "subtle-grain", label: "Subtle Grain" },
+];
+
+export const CORNER_RADII: { id: CornerRadius; label: string }[] = [
+  { id: "sharp", label: "Sharp" },
+  { id: "soft", label: "Soft" },
+  { id: "rounded", label: "Rounded" },
+];
+
+export const FONT_PAIRINGS: { id: FontPairing; label: string; sample: string }[] = [
+  { id: "literary", label: "Literary Serif", sample: "Serif + Serif" },
+  { id: "editorial", label: "Editorial Mix", sample: "Serif + Sans" },
+  { id: "modern-sans", label: "Modern Sans", sample: "Sans + Sans" },
+  { id: "atelier-mono", label: "Atelier Mono", sample: "Mono + Sans" },
+];
+
+export const PAGE_WIDTHS: { id: PageWidth; label: string; width: string }[] = [
+  { id: "compact", label: "Compact", width: "640px" },
+  { id: "standard", label: "Standard", width: "780px" },
+  { id: "wide", label: "Wide", width: "1040px" },
+  { id: "full", label: "Full", width: "100%" },
+];
+
+export function isDarkTheme(themeId: ThemeId): boolean {
+  const found = CURATED_THEMES.find((t) => t.id === themeId);
+  return found ? found.isDark : false;
+}
+
+export function applyAppearanceToDocument(profile: AppearanceProfile): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.theme = profile.theme_id;
+  root.dataset.paperTexture = profile.paper_texture;
+  root.dataset.cornerRadius = profile.corner_radius;
+  root.dataset.fontPairing = profile.font_pairing;
+  root.dataset.pageWidth = profile.page_width;
+  root.dataset.workspaceLayout = profile.workspace_layout;
+
+  root.style.setProperty("--ollin-font-size", `${profile.font_size_px}px`);
+  root.style.setProperty("--ollin-line-height", String(profile.line_height));
+
+  const customKeys: (keyof CustomTokens)[] = ["accent", "surface", "canvas", "ink"];
+  for (const key of customKeys) {
+    const val = profile.custom_tokens?.[key]?.trim();
+    if (val) {
+      root.style.setProperty(`--ollin-${key}`, val);
+    } else {
+      root.style.removeProperty(`--ollin-${key}`);
+    }
+  }
+}
+
+export function saveAppearanceToStorage(profile: AppearanceProfile): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+export function loadAppearanceFromStorage(): AppearanceProfile | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(APPEARANCE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AppearanceProfile>;
+    return {
+      ...DEFAULT_APPEARANCE,
+      ...parsed,
+      custom_tokens: parsed.custom_tokens ?? {},
+    };
+  } catch {
+    return null;
+  }
+}

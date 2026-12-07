@@ -1,30 +1,231 @@
 @import "tailwindcss";
 
+:root,
+[data-theme="vellum-paper"],
+[data-theme="custom"] {
+  color-scheme: light;
+  --ollin-canvas: #faf7f0;
+  --ollin-surface: #fffdf8;
+  --ollin-surface-muted: #f2ece0;
+  --ollin-ink: #231f1b;
+  --ollin-ink-muted: #6c645b;
+  --ollin-border: #e4dccb;
+  --ollin-accent: #8c4a2f;
+  --ollin-accent-ink: #fffdf8;
+  --ollin-texture-ink: rgba(35, 31, 27, 0.08);
+  --ollin-radius: 10px;
+  --ollin-font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --ollin-font-body: "Charter", "Georgia", "Times New Roman", serif;
+  --ollin-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ollin-font-size: 16px;
+  --ollin-line-height: 1.65;
+  --ollin-page-max-width: 780px;
+}
+
+[data-theme="ink-linen"] {
+  color-scheme: light;
+  --ollin-canvas: #f6f4ee;
+  --ollin-surface: #ffffff;
+  --ollin-surface-muted: #ebe7dc;
+  --ollin-ink: #1c232b;
+  --ollin-ink-muted: #5b6570;
+  --ollin-border: #dcd6c8;
+  --ollin-accent: #2d5a7b;
+  --ollin-accent-ink: #ffffff;
+  --ollin-texture-ink: rgba(28, 35, 43, 0.08);
+}
+
+[data-theme="sage-herbarium"] {
+  color-scheme: light;
+  --ollin-canvas: #f3f6f1;
+  --ollin-surface: #fbfcf9;
+  --ollin-surface-muted: #e5ece2;
+  --ollin-ink: #1d2a22;
+  --ollin-ink-muted: #56685c;
+  --ollin-border: #d4dfd0;
+  --ollin-accent: #4a6b53;
+  --ollin-accent-ink: #fbfcf9;
+  --ollin-texture-ink: rgba(29, 42, 34, 0.08);
+}
+
+[data-theme="nordic-chalk"] {
+  color-scheme: light;
+  --ollin-canvas: #f8f9fa;
+  --ollin-surface: #ffffff;
+  --ollin-surface-muted: #eef0f3;
+  --ollin-ink: #1e2226;
+  --ollin-ink-muted: #606872;
+  --ollin-border: #dfe3e8;
+  --ollin-accent: #3e5c76;
+  --ollin-accent-ink: #ffffff;
+  --ollin-texture-ink: rgba(30, 34, 38, 0.07);
+}
+
+[data-theme="nocturne-studio"] {
+  color-scheme: dark;
+  --ollin-canvas: #16181d;
+  --ollin-surface: #1e2128;
+  --ollin-surface-muted: #272b34;
+  --ollin-ink: #eae6df;
+  --ollin-ink-muted: #a29d94;
+  --ollin-border: #323744;
+  --ollin-accent: #d4a373;
+  --ollin-accent-ink: #16181d;
+  --ollin-texture-ink: rgba(234, 230, 223, 0.09);
+}
+
+[data-theme="warm-espresso"] {
+  color-scheme: dark;
+  --ollin-canvas: #1e1815;
+  --ollin-surface: #28201c;
+  --ollin-surface-muted: #332924;
+  --ollin-ink: #f0e6dc;
+  --ollin-ink-muted: #b5a496;
+  --ollin-border: #40342e;
+  --ollin-accent: #c98a5b;
+  --ollin-accent-ink: #1e1815;
+  --ollin-texture-ink: rgba(240, 230, 220, 0.09);
+}
+
+[data-theme="midnight-velvet"] {
+  color-scheme: dark;
+  --ollin-canvas: #11131e;
+  --ollin-surface: #191c2b;
+  --ollin-surface-muted: #22263a;
+  --ollin-ink: #e8eaf2;
+  --ollin-ink-muted: #9ca2bb;
+  --ollin-border: #2e344e;
+  --ollin-accent: #9d8df1;
+  --ollin-accent-ink: #11131e;
+  --ollin-texture-ink: rgba(232, 234, 242, 0.09);
+}
+
+/* Corner Radius */
+[data-corner-radius="sharp"] {
+  --ollin-radius: 4px;
+}
+[data-corner-radius="soft"] {
+  --ollin-radius: 10px;
+}
+[data-corner-radius="rounded"] {
+  --ollin-radius: 16px;
+}
+
+/* Font Pairings */
+[data-font-pairing="literary"] {
+  --ollin-font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --ollin-font-body: "Charter", "Georgia", "Times New Roman", serif;
+}
+[data-font-pairing="editorial"] {
+  --ollin-font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --ollin-font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+[data-font-pairing="modern-sans"] {
+  --ollin-font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ollin-font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+[data-font-pairing="atelier-mono"] {
+  --ollin-font-display: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ollin-font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* Page Width */
+[data-page-width="compact"] {
+  --ollin-page-max-width: 640px;
+}
+[data-page-width="standard"] {
+  --ollin-page-max-width: 780px;
+}
+[data-page-width="wide"] {
+  --ollin-page-max-width: 1040px;
+}
+[data-page-width="full"] {
+  --ollin-page-max-width: 100%;
+}
+
+/* Base Canvas */
+body {
+  background-color: var(--ollin-canvas);
+  color: var(--ollin-ink);
+  font-family: var(--ollin-font-body);
+}
+
+/* Paper Textures applied to the workspace/editor paper surface */
+.ollin-paper-surface {
+  background-color: var(--ollin-surface);
+  color: var(--ollin-ink);
+  border-color: var(--ollin-border);
+  border-radius: var(--ollin-radius);
+}
+
+[data-paper-texture="dot-grid"] .ollin-paper-surface {
+  background-image: radial-gradient(var(--ollin-texture-ink) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+[data-paper-texture="ruled"] .ollin-paper-surface {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 27px,
+    var(--ollin-texture-ink) 27px,
+    var(--ollin-texture-ink) 28px
+  );
+}
+
+[data-paper-texture="subtle-grain"] .ollin-paper-surface {
+  background-image:
+    radial-gradient(var(--ollin-texture-ink) 0.5px, transparent 0.5px),
+    radial-gradient(var(--ollin-texture-ink) 0.5px, transparent 0.5px);
+  background-size: 12px 12px;
+  background-position: 0 0, 6px 6px;
+}
+
+.ollin-note-page {
+  max-width: var(--ollin-page-max-width);
+  margin-left: auto;
+  margin-right: auto;
+  width: 100%;
+}
+
+/* Tiptap Prose Typography */
 .tiptap-wrapper .tiptap {
   min-height: 14rem;
   outline: none;
+  font-family: var(--ollin-font-body);
+  font-size: var(--ollin-font-size);
+  line-height: var(--ollin-line-height);
+  color: var(--ollin-ink);
 }
 
 .tiptap-wrapper .tiptap h1 {
-  font-size: 1.5rem;
+  font-family: var(--ollin-font-display);
+  font-size: 1.55em;
   font-weight: 600;
   margin: 0.75rem 0 0.5rem;
 }
 
 .tiptap-wrapper .tiptap h2 {
-  font-size: 1.25rem;
+  font-family: var(--ollin-font-display);
+  font-size: 1.28em;
   font-weight: 600;
   margin: 0.65rem 0 0.4rem;
 }
 
 .tiptap-wrapper .tiptap h3 {
-  font-size: 1.1rem;
+  font-family: var(--ollin-font-display);
+  font-size: 1.12em;
   font-weight: 600;
   margin: 0.5rem 0 0.35rem;
 }
 
 .tiptap-wrapper .tiptap p {
   margin: 0.35rem 0;
+}
+
+.tiptap-wrapper .tiptap code,
+.tiptap-wrapper .tiptap pre {
+  font-family: var(--ollin-font-mono);
 }
 
 .tiptap-wrapper .tiptap ul {
@@ -56,6 +257,6 @@
 }
 
 .tiptap-wrapper .tiptap a {
-  color: #1c1917;
+  color: var(--ollin-accent);
   text-decoration: underline;
 }
