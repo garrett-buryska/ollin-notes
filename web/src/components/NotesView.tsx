@@ -9,8 +9,10 @@ import {
   WORKSPACE_LAYOUTS,
   type AppearanceProfile,
   type LayoutState,
+  type ThemeId,
   type WorkspaceLayout,
 } from "../lib/appearance";
+import { CommandPalette } from "./CommandPalette";
 import { GraphView } from "./GraphView";
 import { VersionHistoryDrawer } from "./VersionHistoryDrawer";
 import { TemplateGalleryModal } from "./TemplateGalleryModal";
@@ -167,6 +169,8 @@ export function NotesView({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [openingDaily, setOpeningDaily] = useState(false);
 
   const clearAutoSaveTimer = useCallback(() => {
     if (autoSaveTimerRef.current !== null) {
@@ -387,8 +391,61 @@ export function NotesView({
     handleSelectLayout(next.id);
   }, [workspaceLayout, handleSelectLayout]);
 
+  const handleOpenDailyNote = useCallback(async () => {
+    if (openingDaily) return;
+    setOpeningDaily(true);
+    setError(null);
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    try {
+      const res = await fetch("/api/notes/daily", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date }),
+      });
+      if (!res.ok) {
+        setError(await readErrorMessage(res, "Failed to open daily note"));
+        return;
+      }
+      const data = (await res.json()) as { note: Note; notebook: Notebook; created?: boolean };
+      setNotebooks((prev) =>
+        prev.some((nb) => nb.id === data.notebook.id) ? prev : [...prev, data.notebook],
+      );
+      setNotes((prev) =>
+        prev.some((n) => n.id === data.note.id)
+          ? prev.map((n) => (n.id === data.note.id ? data.note : n))
+          : [data.note, ...prev],
+      );
+      setGraphOpen(false);
+      applySelectedNote(data.note);
+      setMobileDrawerOpen(false);
+      if (workspaceLayout === "card-gallery") {
+        setGalleryEditing(true);
+      }
+      setStatusMessage(data.created ? `Created daily note ${date}.` : `Opened daily note ${date}.`);
+    } catch {
+      setError("Failed to open daily note");
+    } finally {
+      setOpeningDaily(false);
+    }
+  }, [openingDaily, applySelectedNote, workspaceLayout]);
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === "k") {
+          e.preventDefault();
+          setPaletteOpen((prev) => !prev);
+          return;
+        }
+        if (lower === "d" && !e.shiftKey) {
+          e.preventDefault();
+          void handleOpenDailyNote();
+          return;
+        }
+      }
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -414,7 +471,7 @@ export function NotesView({
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleSelectLayout]);
+  }, [handleSelectLayout, handleOpenDailyNote]);
 
   function selectNote(note: Note) {
     applySelectedNote(note);
@@ -962,7 +1019,40 @@ export function NotesView({
     return (
       <section className="rounded-2xl border border-stone-200 bg-white p-6">
         <p className="text-sm text-stone-600">Loading Notes…</p>
-      </section>
+        <CommandPalette
+        open={paletteOpen}
+        notes={notes}
+        notebooks={notebooks}
+        availableTags={availableTags}
+        activeLayout={workspaceLayout}
+        activeTheme={activeAppearance.theme_id}
+        graphOpen={graphOpen}
+        onClose={() => setPaletteOpen(false)}
+        onSelectNote={(note) => {
+          setGraphOpen(false);
+          selectNote(note);
+        }}
+        onSelectTag={(tag) => {
+          setGraphOpen(false);
+          void handleTagFilter(tag);
+        }}
+        onNewNote={() => {
+          setGraphOpen(false);
+          startNewNote();
+        }}
+        onOpenDailyNote={() => {
+          void handleOpenDailyNote();
+        }}
+        onToggleGraph={() => setGraphOpen((prev) => !prev)}
+        onSelectLayout={handleSelectLayout}
+        onSelectTheme={(themeId: Exclude<ThemeId, "custom">) => {
+          commitAppearance({
+            ...activeAppearanceRef.current,
+            theme_id: themeId,
+          });
+        }}
+      />
+    </section>
     );
   }
 
@@ -1064,6 +1154,35 @@ export function NotesView({
             }}
           >
             Trash
+          </button>
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            title="Command Palette (Cmd+K)"
+            className="rounded-lg border px-3 py-2 text-xs font-medium transition-colors hover:opacity-80"
+            style={{
+              borderColor: "var(--ollin-border)",
+              backgroundColor: "var(--ollin-surface)",
+              color: "var(--ollin-ink)",
+            }}
+          >
+            Search ⌘K
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void handleOpenDailyNote();
+            }}
+            disabled={openingDaily}
+            title="Open Daily Note (Cmd+D)"
+            className="rounded-lg border px-3 py-2 text-xs font-medium transition-colors hover:opacity-80 disabled:opacity-50"
+            style={{
+              borderColor: "var(--ollin-border)",
+              backgroundColor: "var(--ollin-surface)",
+              color: "var(--ollin-ink)",
+            }}
+          >
+            Daily Note
           </button>
           <button
             type="button"
@@ -1613,6 +1732,39 @@ export function NotesView({
           }}
         />
       )}
+      <CommandPalette
+        open={paletteOpen}
+        notes={notes}
+        notebooks={notebooks}
+        availableTags={availableTags}
+        activeLayout={workspaceLayout}
+        activeTheme={activeAppearance.theme_id}
+        graphOpen={graphOpen}
+        onClose={() => setPaletteOpen(false)}
+        onSelectNote={(note) => {
+          setGraphOpen(false);
+          selectNote(note);
+        }}
+        onSelectTag={(tag) => {
+          setGraphOpen(false);
+          void handleTagFilter(tag);
+        }}
+        onNewNote={() => {
+          setGraphOpen(false);
+          startNewNote();
+        }}
+        onOpenDailyNote={() => {
+          void handleOpenDailyNote();
+        }}
+        onToggleGraph={() => setGraphOpen((prev) => !prev)}
+        onSelectLayout={handleSelectLayout}
+        onSelectTheme={(themeId: Exclude<ThemeId, "custom">) => {
+          commitAppearance({
+            ...activeAppearanceRef.current,
+            theme_id: themeId,
+          });
+        }}
+      />
     </section>
   );
 }
