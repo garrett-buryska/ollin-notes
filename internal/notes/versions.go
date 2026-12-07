@@ -35,15 +35,25 @@ func isSignificantEdit(existing Note, nextTitle, nextBody string, nextKind Kind,
 	return !slices.Equal(existing.Tags, nextTags)
 }
 
-func (h *Handler) recordVersionSnapshot(ctx context.Context, note Note, editor auth.Member) error {
+func (h *Handler) recordVersionSnapshot(ctx context.Context, note Note, fallbackEditor auth.Member) error {
 	tags := note.Tags
 	if tags == nil {
 		tags = []string{}
 	}
+	editedBy := note.LastEditedBy
+	editedByUsername := note.LastEditedByUsername
+	if editedBy == "" {
+		editedBy = note.OwnerID
+		editedByUsername = note.OwnerUsername
+	}
+	if editedBy == "" {
+		editedBy = fallbackEditor.ID
+		editedByUsername = fallbackEditor.Username
+	}
 	if _, err := h.pool.Exec(ctx, `
 		INSERT INTO note_versions (note_id, title, body, kind, tags, edited_by, edited_by_username)
 		VALUES ($1::uuid, $2, $3, $4, $5, $6::uuid, $7)
-	`, note.ID, note.Title, note.Body, string(note.Kind), tags, editor.ID, editor.Username); err != nil {
+	`, note.ID, note.Title, note.Body, string(note.Kind), tags, editedBy, editedByUsername); err != nil {
 		return err
 	}
 

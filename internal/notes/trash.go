@@ -157,6 +157,16 @@ func (h *Handler) RestoreNote(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusInternalServerError, "failed to restore note")
 		return
 	}
+	if existing.Kind == KindDatabase {
+		if _, err := h.pool.Exec(r.Context(), `
+			UPDATE notes
+			SET deleted_at = NULL, updated_at = now()
+			WHERE parent_database_id = $1::uuid AND deleted_at IS NOT NULL
+		`, existing.ID); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to restore database rows")
+			return
+		}
+	}
 
 	restored, err := h.fetchNoteByID(r.Context(), existing.ID)
 	if err != nil {

@@ -961,34 +961,7 @@ export function NotesView({
     return (
       <section className="rounded-2xl border border-stone-200 bg-white p-6">
         <p className="text-sm text-stone-600">Loading Notes…</p>
-        {templatesOpen && (
-        <TemplateGalleryModal
-          notebooks={notebooks}
-          onClose={() => setTemplatesOpen(false)}
-          onInstantiated={(raw) => {
-            const created = raw as Note;
-            setNotes((prev) => [created, ...prev]);
-            selectNote(created);
-            setStatusMessage("Note created from template.");
-          }}
-        />
-      )}
-      {trashOpen && (
-        <TrashModal
-          onClose={() => setTrashOpen(false)}
-          onRestoredNote={(raw) => {
-            const restored = raw as Note;
-            setNotes((prev) => [restored, ...prev.filter((n) => n.id !== restored.id)]);
-            setStatusMessage("Note restored from trash.");
-          }}
-          onRestoredNotebook={(raw) => {
-            const restored = raw as Notebook;
-            setNotebooks((prev) => [...prev.filter((nb) => nb.id !== restored.id), restored]);
-            setStatusMessage("Notebook restored from trash.");
-          }}
-        />
-      )}
-    </section>
+      </section>
     );
   }
 

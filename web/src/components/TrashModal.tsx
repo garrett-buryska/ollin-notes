@@ -66,88 +66,78 @@ export function TrashModal({
     };
   }, []);
 
-  async function handleRestoreNote(item: TrashedNote) {
-    setBusyId(item.id);
+  async function runTrashAction(
+    id: string,
+    url: string,
+    method: "POST" | "DELETE",
+    fallbackError: string,
+    onSuccess: (payload: unknown) => void,
+  ) {
+    setBusyId(id);
     setError(null);
     try {
-      const res = await fetch(`/api/trash/notes/${item.id}/restore`, {
-        method: "POST",
-        credentials: "same-origin",
-      });
+      const res = await fetch(url, { method, credentials: "same-origin" });
       if (!res.ok) {
         const payload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(payload.error || "Failed to restore note");
+        throw new Error(payload.error || fallbackError);
       }
-      const data = (await res.json()) as { note: unknown };
-      setNotes((prev) => prev.filter((n) => n.id !== item.id));
-      onRestoredNote(data.note);
+      const data = method === "POST" ? await res.json() : null;
+      onSuccess(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to restore note");
+      setError(err instanceof Error ? err.message : fallbackError);
     } finally {
       setBusyId(null);
     }
   }
 
-  async function handlePurgeNote(item: TrashedNote) {
-    setBusyId(item.id);
-    setError(null);
-    try {
-      const res = await fetch(`/api/trash/notes/${item.id}`, {
-        method: "DELETE",
-        credentials: "same-origin",
-      });
-      if (!res.ok) {
-        const payload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(payload.error || "Failed to purge note");
-      }
-      setNotes((prev) => prev.filter((n) => n.id !== item.id));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to purge note");
-    } finally {
-      setBusyId(null);
-    }
+  function handleRestoreNote(item: TrashedNote) {
+    return runTrashAction(
+      item.id,
+      `/api/trash/notes/${item.id}/restore`,
+      "POST",
+      "Failed to restore note",
+      (data) => {
+        setNotes((prev) => prev.filter((n) => n.id !== item.id));
+        onRestoredNote((data as { note: unknown }).note);
+      },
+    );
   }
 
-  async function handleRestoreNotebook(item: TrashedNotebook) {
-    setBusyId(item.id);
-    setError(null);
-    try {
-      const res = await fetch(`/api/trash/notebooks/${item.id}/restore`, {
-        method: "POST",
-        credentials: "same-origin",
-      });
-      if (!res.ok) {
-        const payload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(payload.error || "Failed to restore notebook");
-      }
-      const data = (await res.json()) as { notebook: unknown };
-      setNotebooks((prev) => prev.filter((nb) => nb.id !== item.id));
-      onRestoredNotebook(data.notebook);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to restore notebook");
-    } finally {
-      setBusyId(null);
-    }
+  function handlePurgeNote(item: TrashedNote) {
+    return runTrashAction(
+      item.id,
+      `/api/trash/notes/${item.id}`,
+      "DELETE",
+      "Failed to purge note",
+      () => {
+        setNotes((prev) => prev.filter((n) => n.id !== item.id));
+      },
+    );
   }
 
-  async function handlePurgeNotebook(item: TrashedNotebook) {
-    setBusyId(item.id);
-    setError(null);
-    try {
-      const res = await fetch(`/api/trash/notebooks/${item.id}`, {
-        method: "DELETE",
-        credentials: "same-origin",
-      });
-      if (!res.ok) {
-        const payload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(payload.error || "Failed to purge notebook");
-      }
-      setNotebooks((prev) => prev.filter((nb) => nb.id !== item.id));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to purge notebook");
-    } finally {
-      setBusyId(null);
-    }
+  function handleRestoreNotebook(item: TrashedNotebook) {
+    return runTrashAction(
+      item.id,
+      `/api/trash/notebooks/${item.id}/restore`,
+      "POST",
+      "Failed to restore notebook",
+      (data) => {
+        setNotebooks((prev) => prev.filter((nb) => nb.id !== item.id));
+        onRestoredNotebook((data as { notebook: unknown }).notebook);
+      },
+    );
+  }
+
+  function handlePurgeNotebook(item: TrashedNotebook) {
+    return runTrashAction(
+      item.id,
+      `/api/trash/notebooks/${item.id}`,
+      "DELETE",
+      "Failed to purge notebook",
+      () => {
+        setNotebooks((prev) => prev.filter((nb) => nb.id !== item.id));
+      },
+    );
   }
 
   return (
