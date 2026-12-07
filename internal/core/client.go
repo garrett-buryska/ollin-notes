@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,19 +15,6 @@ type Member struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
 	Role     string `json:"role"`
-}
-
-// AuditInput describes an Audit Entry submitted to Ollin Core.
-type AuditInput struct {
-	ActorID       string         `json:"actor_id,omitempty"`
-	ActorUsername string         `json:"actor_username,omitempty"`
-	Category      string         `json:"category"`
-	Action        string         `json:"action"`
-	TargetType    string         `json:"target_type,omitempty"`
-	TargetID      string         `json:"target_id,omitempty"`
-	TargetLabel   string         `json:"target_label,omitempty"`
-	Visibility    string         `json:"visibility,omitempty"`
-	Metadata      map[string]any `json:"metadata,omitempty"`
 }
 
 // Client communicates with Ollin Core's internal App API using OLLIN_APP_TOKEN.
@@ -101,35 +87,4 @@ func (c *Client) MemberUsernames(ctx context.Context) map[string]string {
 		out[m.ID] = m.Username
 	}
 	return out
-}
-
-// RecordAudit submits an Audit Entry to Ollin Core.
-func (c *Client) RecordAudit(ctx context.Context, input AuditInput) error {
-	if !c.Enabled() {
-		return nil
-	}
-
-	body, err := json.Marshal(input)
-	if err != nil {
-		return fmt.Errorf("marshal audit entry: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/internal/audit", bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("build audit request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("post audit entry: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 400 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return fmt.Errorf("post audit entry: status %d", resp.StatusCode)
-	}
-	return nil
 }

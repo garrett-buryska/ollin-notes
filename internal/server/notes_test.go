@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/garrett-buryska/ollin-notes/internal/core"
@@ -22,24 +21,9 @@ const (
 	adminID = "33333333-3333-3333-3333-333333333333"
 )
 
-type recordedAudit struct {
-	ActorID       string         `json:"actor_id"`
-	ActorUsername string         `json:"actor_username"`
-	Category      string         `json:"category"`
-	Action        string         `json:"action"`
-	TargetType    string         `json:"target_type"`
-	TargetID      string         `json:"target_id"`
-	TargetLabel   string         `json:"target_label"`
-	Visibility    string         `json:"visibility"`
-	Metadata      map[string]any `json:"metadata"`
-}
-
 type fakeCore struct {
 	server *httptest.Server
 	token  string
-
-	mu     sync.Mutex
-	audits []recordedAudit
 }
 
 func newFakeCore(t *testing.T, token string) *fakeCore {
@@ -60,37 +44,12 @@ func newFakeCore(t *testing.T, token string) *fakeCore {
 			},
 		})
 	})
-	mux.HandleFunc("POST /api/internal/audit", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+fc.token {
-			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
-			return
-		}
-		var entry recordedAudit
-		if err := json.NewDecoder(r.Body).Decode(&entry); err != nil {
-			http.Error(w, `{"error":"bad json"}`, http.StatusBadRequest)
-			return
-		}
-		fc.mu.Lock()
-		fc.audits = append(fc.audits, entry)
-		fc.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]any{"recorded": true})
-	})
 	fc.server = httptest.NewServer(mux)
 	t.Cleanup(fc.server.Close)
 	return fc
 }
 
-func (fc *fakeCore) auditEntries() []recordedAudit {
-	fc.mu.Lock()
-	defer fc.mu.Unlock()
-	out := make([]recordedAudit, len(fc.audits))
-	copy(out, fc.audits)
-	return out
-}
-
-func setupTestEnv(t *testing.T) (*pgxpool.Pool, *fakeCore, http.Handler) {
+func setupTestEnv(t *testing.T) (*pgxpool.Pool, http.Handler) {
 	t.Helper()
 	dbURL := os.Getenv("TEST_DATABASE_URL")
 	if dbURL == "" {
@@ -114,7 +73,7 @@ func setupTestEnv(t *testing.T) (*pgxpool.Pool, *fakeCore, http.Handler) {
 	fc := newFakeCore(t, "test-app-token")
 	coreClient := core.NewClient(fc.server.URL, "test-app-token")
 	handler := server.New(pool, coreClient)
-	return pool, fc, handler
+	return pool, handler
 }
 
 func doReq(t *testing.T, h http.Handler, method, path string, headers map[string]string, body string) *httptest.ResponseRecorder {
@@ -159,7 +118,7 @@ func adminHeaders() map[string]string {
 }
 
 func TestHealthAndHeaderAuth(t *testing.T) {
-	_, _, h := setupTestEnv(t)
+	_, h := setupTestEnv(t)
 
 	// /healthz does not require Ollin headers.
 	healthRec := doReq(t, h, http.MethodGet, "/healthz", nil, "")
@@ -238,10 +197,10 @@ type noteResponse struct {
 	} `json:"note"`
 }
 
-func TestNotesCRUDPermissionsSharingSearchAndAudit(t *testing.T) {
-	_, fc, h := setupTestEnv(t)
+func TestNotesCRUDPermissionsSharingAndSearch(t *testing.T) {
+	_, h := setupTestEnv(t)
 
-	// 1. Alice creates a Note (private by default). Private note must NOT emit an audit entry.
+	// 1. Alice creates a Note (private by default).
 	createRec := doReq(t, h, http.MethodPost, "/api/notes", aliceHeaders(), `{
 		"title": "Alice Secret",
 		"body": "Private grocery list with sourdough",
@@ -264,9 +223,6 @@ func TestNotesCRUDPermissionsSharingSearchAndAudit(t *testing.T) {
 	if len(created.Note.Tags) != 2 || created.Note.Tags[0] != "groceries" || created.Note.Tags[1] != "personal" {
 		t.Fatalf("unexpected normalized tags: %v", created.Note.Tags)
 	}
-	if len(fc.auditEntries()) != 0 {
-		t.Fatalf("expected 0 audit entries for private note creation, got %d", len(fc.auditEntries()))
-	}
 
 	// 2. Bob cannot see or fetch Alice's private Note.
 	bobList := doReq(t, h, http.MethodGet, "/api/notes", bobHeaders(), "")
@@ -278,17 +234,13 @@ func TestNotesCRUDPermissionsSharingSearchAndAudit(t *testing.T) {
 		t.Fatalf("bob GET private note = %d, want 404", bobGet.Code)
 	}
 
-	// 3. Alice shares Note as household_view -> emits Audit Entry to Ollin Core.
+	// 3. Alice shares Note as household_view.
 	shareViewRec := doReq(t, h, http.MethodPatch, "/api/notes/"+noteID+"/visibility", aliceHeaders(), `{"visibility":"household_view"}`)
 	if shareViewRec.Code != http.StatusOK {
 		t.Fatalf("PATCH visibility = %d, want 200: %s", shareViewRec.Code, shareViewRec.Body.String())
 	}
-	audits := fc.auditEntries()
-	if len(audits) != 1 || audits[0].Action != "note.visibility_changed" || audits[0].Category != "note" || audits[0].Visibility != "household_view" {
-		t.Fatalf("expected note.visibility_changed audit entry, got %+v", audits)
-	}
 
-	// 4. Bob can view household_view Note, but cannot edit or delete it (403 + security audit entry).
+	// 4. Bob can view household_view Note, but cannot edit or delete it (403).
 	bobGetShared := doReq(t, h, http.MethodGet, "/api/notes/"+noteID, bobHeaders(), "")
 	if bobGetShared.Code != http.StatusOK {
 		t.Fatalf("bob GET household_view note = %d, want 200", bobGetShared.Code)
@@ -300,10 +252,6 @@ func TestNotesCRUDPermissionsSharingSearchAndAudit(t *testing.T) {
 	bobDeleteDenied := doReq(t, h, http.MethodDelete, "/api/notes/"+noteID, bobHeaders(), "")
 	if bobDeleteDenied.Code != http.StatusForbidden {
 		t.Fatalf("bob DELETE household_view note = %d, want 403", bobDeleteDenied.Code)
-	}
-	audits = fc.auditEntries()
-	if len(audits) < 3 || audits[len(audits)-1].Action != "note.access_denied" {
-		t.Fatalf("expected note.access_denied security audit entry, got %+v", audits)
 	}
 
 	// 5. Alice upgrades Note to household_edit; Bob can edit body/title, but cannot change visibility or delete.
@@ -337,15 +285,10 @@ func TestNotesCRUDPermissionsSharingSearchAndAudit(t *testing.T) {
 		t.Fatalf("expected search miss, got %d %s", searchMiss.Code, searchMiss.Body.String())
 	}
 
-	// 7. Admin can delete household_edit Note, emitting note.deleted audit entry.
+	// 7. Admin can delete household_edit Note.
 	adminDel := doReq(t, h, http.MethodDelete, "/api/notes/"+noteID, adminHeaders(), "")
 	if adminDel.Code != http.StatusNoContent {
 		t.Fatalf("admin DELETE household_edit note = %d, want 204: %s", adminDel.Code, adminDel.Body.String())
-	}
-	audits = fc.auditEntries()
-	last := audits[len(audits)-1]
-	if last.Action != "note.deleted" || last.ActorID != adminID {
-		t.Fatalf("expected note.deleted by admin, got %+v", last)
 	}
 }
 

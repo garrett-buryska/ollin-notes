@@ -177,73 +177,6 @@ func (h *Handler) fetchAccessibleNote(w http.ResponseWriter, r *http.Request, me
 	return existing, true
 }
 
-func (h *Handler) recordSharedAudit(ctx context.Context, member auth.Member, action string, n Note, oldVis, newVis Visibility) {
-	if h.core == nil || !h.core.Enabled() {
-		return
-	}
-
-	// Only record shared note mutations; private note titles and contents are never logged.
-	var auditVis string
-	switch {
-	case oldVis == "":
-		if newVis == "" || newVis == VisibilityPrivate {
-			return
-		}
-		auditVis = string(newVis)
-	case newVis == "":
-		if oldVis == VisibilityPrivate {
-			return
-		}
-		auditVis = string(oldVis)
-	default:
-		if oldVis == VisibilityPrivate && newVis == VisibilityPrivate {
-			return
-		}
-		auditVis = string(newVis)
-	}
-
-	var meta map[string]any
-	if oldVis != "" && newVis != "" && oldVis != newVis {
-		meta = map[string]any{
-			"old_visibility": string(oldVis),
-			"new_visibility": string(newVis),
-		}
-	}
-
-	_ = h.core.RecordAudit(ctx, core.AuditInput{
-		ActorID:       member.ID,
-		ActorUsername: member.Username,
-		Category:      "note",
-		Action:        action,
-		TargetType:    "note",
-		TargetID:      n.ID,
-		TargetLabel:   n.Title,
-		Visibility:    auditVis,
-		Metadata:      meta,
-	})
-}
-
-func (h *Handler) recordSecurityDenial(ctx context.Context, member auth.Member, n Note, reason string) {
-	if h.core == nil || !h.core.Enabled() {
-		return
-	}
-	label := n.Title
-	if n.Visibility == VisibilityPrivate {
-		label = ""
-	}
-	_ = h.core.RecordAudit(ctx, core.AuditInput{
-		ActorID:       member.ID,
-		ActorUsername: member.Username,
-		Category:      "note",
-		Action:        "note.access_denied",
-		TargetType:    "note",
-		TargetID:      n.ID,
-		TargetLabel:   label,
-		Visibility:    string(n.Visibility),
-		Metadata:      map[string]any{"reason": reason},
-	})
-}
-
 // List returns all Notes the authenticated Member is authorized to view.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	member, ok := auth.RequireAuthenticated(w, r)
@@ -330,7 +263,6 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.recordSharedAudit(r.Context(), member, "note.created", n, "", n.Visibility)
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"note": n})
 }
 
@@ -385,7 +317,6 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if existing.OwnerID != member.ID && existing.Visibility == VisibilityHouseholdView {
-		h.recordSecurityDenial(r.Context(), member, existing, "edit_read_only")
 		httpx.WriteError(w, http.StatusForbidden, "note is read-only")
 		return
 	}
@@ -398,7 +329,6 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if parsed != existing.Visibility && !canManageVisibilityOrDelete(existing, member) {
-			h.recordSecurityDenial(r.Context(), member, existing, "change_visibility_forbidden")
 			httpx.WriteError(w, http.StatusForbidden, "only the owner or an admin can change visibility")
 			return
 		}
@@ -426,7 +356,6 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.recordSharedAudit(r.Context(), member, "note.updated", updated, existing.Visibility, updated.Visibility)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"note": updated})
 }
 
@@ -463,7 +392,6 @@ func (h *Handler) ChangeVisibility(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !canManageVisibilityOrDelete(existing, member) {
-		h.recordSecurityDenial(r.Context(), member, existing, "change_visibility_forbidden")
 		httpx.WriteError(w, http.StatusForbidden, "only the owner or an admin can change visibility")
 		return
 	}
@@ -483,7 +411,6 @@ func (h *Handler) ChangeVisibility(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.recordSharedAudit(r.Context(), member, "note.visibility_changed", updated, existing.Visibility, updated.Visibility)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"note": updated})
 }
 
@@ -500,7 +427,6 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !canManageVisibilityOrDelete(existing, member) {
-		h.recordSecurityDenial(r.Context(), member, existing, "delete_forbidden")
 		httpx.WriteError(w, http.StatusForbidden, "only the owner or an admin can delete this note")
 		return
 	}
@@ -510,6 +436,5 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.recordSharedAudit(r.Context(), member, "note.deleted", existing, existing.Visibility, "")
 	w.WriteHeader(http.StatusNoContent)
 }
