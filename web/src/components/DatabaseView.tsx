@@ -49,8 +49,6 @@ export interface DatabaseViewConfig {
   filters?: DatabaseFilter[];
   sorts?: DatabaseSort[];
   group_by?: string;
-  cover_property_id?: string;
-  visible_properties?: string[];
 }
 
 export interface DatabaseViewItem {
@@ -671,7 +669,7 @@ export function DatabaseView({
   const activeViewType: ViewType = activeView?.type ?? "table";
 
   return (
-    <section aria-label="Database workspace" className="flex flex-col gap-4">
+    <section aria-label="Database" className="flex flex-col gap-4">
       {/* View Tabs & Actions Bar */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 border-b pb-3"
@@ -879,7 +877,7 @@ export function DatabaseView({
         <div className="flex flex-wrap gap-2">
           {filters.map((f, idx) => (
             <div
-              key={idx}
+              key={`${activeViewId}-${idx}`}
               className="flex items-center gap-1 rounded-lg border px-2 py-1 text-xs"
               style={{ borderColor: "var(--ollin-border)" }}
             >
@@ -1029,70 +1027,85 @@ export function DatabaseView({
         <>
           {/* TABLE VIEW */}
           {activeViewType === "table" && (
-            <div className="overflow-x-auto rounded-xl border" style={{ borderColor: "var(--ollin-border)" }}>
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b" style={{ borderColor: "var(--ollin-border)", backgroundColor: "var(--ollin-surface)" }}>
-                    <th className="px-3 py-2 font-semibold">Title</th>
-                    {properties.map((p) => (
-                      <th key={p.id} className="px-3 py-2 font-semibold">
-                        {p.name}
-                      </th>
-                    ))}
-                    {!readOnly && <th className="px-3 py-2 font-semibold">Actions</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.id} className="border-b last:border-b-0" style={{ borderColor: "var(--ollin-border)" }}>
-                      <td className="px-3 py-2 font-medium">
-                        <button
-                          type="button"
-                          onClick={() => onOpenNote(row)}
-                          className="text-left underline-offset-2 hover:underline"
-                          style={{ color: "var(--ollin-ink)" }}
-                        >
-                          {row.title}
-                        </button>
-                      </td>
-                      {properties.map((p) => (
-                        <td key={p.id} className="px-3 py-2">
-                          {renderCellEditor(row, p)}
-                        </td>
-                      ))}
-                      {!readOnly && (
-                        <td className="px-3 py-2">
-                          <button
-                            type="button"
-                            aria-label={`Delete row ${row.title}`}
-                            onClick={() => void handleDeleteRow(row.id)}
-                            className="text-xs text-red-600 hover:underline"
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                  {rows.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={properties.length + (readOnly ? 1 : 2)}
-                        className="px-3 py-4 text-center"
-                        style={{ color: "var(--ollin-ink-muted)" }}
-                      >
-                        No rows yet.
-                      </td>
-                    </tr>
+            <div className="flex flex-col gap-3">
+              {(groupBy && groups && groups.length > 0
+                ? groups
+                : [{ key: "__all", label: "", rows }]
+              ).map((grp) => (
+                <div key={grp.key || "__uncat"} className="flex flex-col gap-1">
+                  {grp.label && (
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      <span>{grp.label}</span>
+                      <span style={{ color: "var(--ollin-ink-muted)" }}>{grp.rows.length}</span>
+                    </div>
                   )}
-                </tbody>
-              </table>
+                  <div className="overflow-x-auto rounded-xl border" style={{ borderColor: "var(--ollin-border)" }}>
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b" style={{ borderColor: "var(--ollin-border)", backgroundColor: "var(--ollin-surface)" }}>
+                          <th className="px-3 py-2 font-semibold">Title</th>
+                          {properties.map((p) => (
+                            <th key={p.id} className="px-3 py-2 font-semibold">
+                              {p.name}
+                            </th>
+                          ))}
+                          {!readOnly && <th className="px-3 py-2 font-semibold">Actions</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {grp.rows.map((row) => (
+                          <tr key={row.id} className="border-b last:border-b-0" style={{ borderColor: "var(--ollin-border)" }}>
+                            <td className="px-3 py-2 font-medium">
+                              <button
+                                type="button"
+                                onClick={() => onOpenNote(row)}
+                                className="text-left underline-offset-2 hover:underline"
+                                style={{ color: "var(--ollin-ink)" }}
+                              >
+                                {row.title}
+                              </button>
+                            </td>
+                            {properties.map((p) => (
+                              <td key={p.id} className="px-3 py-2">
+                                {renderCellEditor(row, p)}
+                              </td>
+                            ))}
+                            {!readOnly && (
+                              <td className="px-3 py-2">
+                                <button
+                                  type="button"
+                                  aria-label={`Delete row ${row.title}`}
+                                  onClick={() => void handleDeleteRow(row.id)}
+                                  className="text-xs text-red-600 hover:underline"
+                                >
+                                  Delete
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                        {grp.rows.length === 0 && (
+                          <tr>
+                            <td
+                              colSpan={properties.length + (readOnly ? 1 : 2)}
+                              className="px-3 py-4 text-center"
+                              style={{ color: "var(--ollin-ink-muted)" }}
+                            >
+                              No rows yet.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
-          {/* KANBAN BOARD VIEW */}
+          {/* KANBAN VIEW */}
           {activeViewType === "kanban" && (
-            <div className="flex gap-3 overflow-x-auto pb-2" aria-label="Kanban board">
+            <div className="flex gap-3 overflow-x-auto pb-2" aria-label="Kanban view">
               {kanbanColumns.map((col) => (
                 <div
                   key={col.key || "__uncategorized"}
@@ -1100,11 +1113,11 @@ export function DatabaseView({
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
                     if (draggedRowId && kanbanProp && !readOnly) {
-                      void handleUpdateRowProperty(
-                        draggedRowId,
-                        kanbanProp.id,
-                        col.key || null,
-                      );
+                      const nextVal =
+                        kanbanProp.type === "checkbox"
+                          ? col.key === "true"
+                          : col.key || null;
+                      void handleUpdateRowProperty(draggedRowId, kanbanProp.id, nextVal);
                       setDraggedRowId(null);
                     }
                   }}
@@ -1134,22 +1147,37 @@ export function DatabaseView({
                         {kanbanProp && !readOnly && (
                           <select
                             aria-label={`Move ${row.title} status`}
-                            value={typeof row.properties?.[kanbanProp.id] === "string" ? (row.properties[kanbanProp.id] as string) : ""}
-                            onChange={(e) =>
-                              void handleUpdateRowProperty(
-                                row.id,
-                                kanbanProp.id,
-                                e.target.value || null,
-                              )
+                            value={
+                              kanbanProp.type === "checkbox"
+                                ? String(Boolean(row.properties?.[kanbanProp.id]))
+                                : typeof row.properties?.[kanbanProp.id] === "string"
+                                  ? (row.properties[kanbanProp.id] as string)
+                                  : ""
                             }
+                            onChange={(e) => {
+                              const nextVal =
+                                kanbanProp.type === "checkbox"
+                                  ? e.target.value === "true"
+                                  : e.target.value || null;
+                              void handleUpdateRowProperty(row.id, kanbanProp.id, nextVal);
+                            }}
                             className="rounded border border-stone-200 bg-transparent px-1.5 py-0.5 text-[11px]"
                           >
-                            <option value="">Uncategorized</option>
-                            {(kanbanProp.options?.choices ?? []).map((c) => (
-                              <option key={c.id || c.label} value={c.label}>
-                                {c.label}
-                              </option>
-                            ))}
+                            {kanbanProp.type === "checkbox" ? (
+                              <>
+                                <option value="true">Checked</option>
+                                <option value="false">Unchecked</option>
+                              </>
+                            ) : (
+                              <>
+                                <option value="">Uncategorized</option>
+                                {(kanbanProp.options?.choices ?? []).map((c) => (
+                                  <option key={c.id || c.label} value={c.label}>
+                                    {c.label}
+                                  </option>
+                                ))}
+                              </>
+                            )}
                           </select>
                         )}
                       </div>
@@ -1162,72 +1190,112 @@ export function DatabaseView({
 
           {/* GALLERY VIEW */}
           {activeViewType === "gallery" && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Database gallery">
-              {rows.map((row) => {
-                const urlProp = properties.find((p) => p.type === "url");
-                const coverUrl = urlProp ? row.properties?.[urlProp.id] : null;
-                return (
-                  <article
-                    key={row.id}
-                    className="flex flex-col justify-between gap-2 rounded-xl border p-3"
-                    style={{ borderColor: "var(--ollin-border)", backgroundColor: "var(--ollin-surface)" }}
-                  >
-                    <div
-                      className="flex h-24 items-center justify-center overflow-hidden rounded-lg border text-xs"
-                      style={{ borderColor: "var(--ollin-border)", color: "var(--ollin-ink-muted)" }}
-                    >
-                      {typeof coverUrl === "string" && coverUrl ? (
-                        <span className="truncate px-2">{coverUrl}</span>
-                      ) : (
-                        <span className="line-clamp-3 px-2">
-                          {row.body ? row.body.slice(0, 120) : "Empty Note"}
-                        </span>
-                      )}
+            <div className="flex flex-col gap-4" aria-label="Database gallery">
+              {(groupBy && groups && groups.length > 0
+                ? groups
+                : [{ key: "__all", label: "", rows }]
+              ).map((grp) => (
+                <div key={grp.key || "__uncat"} className="flex flex-col gap-2">
+                  {grp.label && (
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      <span>{grp.label}</span>
+                      <span style={{ color: "var(--ollin-ink-muted)" }}>{grp.rows.length}</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenNote(row)}
-                      className="text-left text-sm font-semibold hover:underline"
-                    >
-                      {row.title}
-                    </button>
-                    <div className="flex flex-col gap-1">
-                      {properties.slice(0, 3).map((p) => (
-                        <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
-                          <span style={{ color: "var(--ollin-ink-muted)" }}>{p.name}</span>
-                          {renderCellEditor(row, p)}
-                        </div>
-                      ))}
-                    </div>
-                  </article>
-                );
-              })}
+                  )}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {grp.rows.map((row) => {
+                      const urlProp = properties.find((p) => p.type === "url");
+                      const coverUrl = urlProp ? row.properties?.[urlProp.id] : null;
+                      const isImageUrl =
+                        typeof coverUrl === "string" &&
+                        (/^\/api\/attachments\//.test(coverUrl) ||
+                          /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(coverUrl));
+                      return (
+                        <article
+                          key={row.id}
+                          className="flex flex-col justify-between gap-2 rounded-xl border p-3"
+                          style={{ borderColor: "var(--ollin-border)", backgroundColor: "var(--ollin-surface)" }}
+                        >
+                          <div
+                            className="flex h-24 items-center justify-center overflow-hidden rounded-lg border text-xs"
+                            style={{ borderColor: "var(--ollin-border)", color: "var(--ollin-ink-muted)" }}
+                          >
+                            {isImageUrl ? (
+                              <img
+                                src={coverUrl}
+                                alt={`${row.title} cover`}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : typeof coverUrl === "string" && coverUrl ? (
+                              <span className="truncate px-2">{coverUrl}</span>
+                            ) : (
+                              <span className="line-clamp-3 px-2">
+                                {row.body ? row.body.slice(0, 120) : "Empty Note"}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenNote(row)}
+                            className="text-left text-sm font-semibold hover:underline"
+                          >
+                            {row.title}
+                          </button>
+                          <div className="flex flex-col gap-1">
+                            {properties.slice(0, 3).map((p) => (
+                              <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
+                                <span style={{ color: "var(--ollin-ink-muted)" }}>{p.name}</span>
+                                {renderCellEditor(row, p)}
+                              </div>
+                            ))}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
           {/* LIST VIEW */}
           {activeViewType === "list" && (
-            <ul className="flex flex-col divide-y rounded-xl border" style={{ borderColor: "var(--ollin-border)" }} aria-label="Database list">
-              {rows.map((row) => (
-                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => onOpenNote(row)}
-                    className="font-medium hover:underline"
-                  >
-                    {row.title}
-                  </button>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {properties.map((p) => (
-                      <div key={p.id} className="flex items-center gap-1">
-                        <span style={{ color: "var(--ollin-ink-muted)" }}>{p.name}:</span>
-                        {renderCellEditor(row, p)}
-                      </div>
+            <div className="flex flex-col gap-3" aria-label="Database list">
+              {(groupBy && groups && groups.length > 0
+                ? groups
+                : [{ key: "__all", label: "", rows }]
+              ).map((grp) => (
+                <div key={grp.key || "__uncat"} className="flex flex-col gap-1">
+                  {grp.label && (
+                    <div className="flex items-center gap-2 text-xs font-semibold">
+                      <span>{grp.label}</span>
+                      <span style={{ color: "var(--ollin-ink-muted)" }}>{grp.rows.length}</span>
+                    </div>
+                  )}
+                  <ul className="flex flex-col divide-y rounded-xl border" style={{ borderColor: "var(--ollin-border)" }}>
+                    {grp.rows.map((row) => (
+                      <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => onOpenNote(row)}
+                          className="font-medium hover:underline"
+                        >
+                          {row.title}
+                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {properties.map((p) => (
+                            <div key={p.id} className="flex items-center gap-1">
+                              <span style={{ color: "var(--ollin-ink-muted)" }}>{p.name}:</span>
+                              {renderCellEditor(row, p)}
+                            </div>
+                          ))}
+                        </div>
+                      </li>
                     ))}
-                  </div>
-                </li>
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
 
           {/* Add New Row Form */}

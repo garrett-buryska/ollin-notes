@@ -316,7 +316,7 @@ describe("DatabaseView inside NotesView", () => {
 
     // Switch to Kanban view and move "Paint walls" from Todo -> Doing
     await user.click(screen.getByRole("tab", { name: /Board \(Kanban\)/i }));
-    const kanban = await screen.findByLabelText("Kanban board");
+    const kanban = await screen.findByLabelText("Kanban view");
     expect(within(kanban).getByText("Todo", { selector: "span" })).toBeInTheDocument();
     expect(within(kanban).getByText("Doing", { selector: "span" })).toBeInTheDocument();
 
@@ -347,12 +347,16 @@ describe("DatabaseView inside NotesView", () => {
     await user.click(await screen.findByRole("button", { name: /Tasks DB/i }));
     await screen.findByRole("button", { name: "Paint walls" });
 
-    // Add a filter for Status = Doing
+    // Add a filter for Status = Doing and a Sort by Points desc + Group by Status
     await user.click(screen.getByRole("button", { name: "+ Filter" }));
     await user.selectOptions(screen.getByLabelText("Filter operator 1"), "equals");
     const filterInput = screen.getByLabelText("Filter value 1");
     await user.type(filterInput, "Doing");
     await user.tab();
+
+    await user.click(screen.getByRole("button", { name: "+ Sort" }));
+    await user.selectOptions(screen.getByLabelText("Sort direction 1"), "desc");
+    await user.selectOptions(screen.getByLabelText("Group by property"), "prop-status");
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -371,6 +375,6 @@ describe("DatabaseView inside NotesView", () => {
 
     // Navigate back to the Database
     await user.click(screen.getByRole("button", { name: /← Back to Tasks DB/i }));
-    expect(await screen.findByLabelText("Database workspace")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Database")).toBeInTheDocument();
   });
 });

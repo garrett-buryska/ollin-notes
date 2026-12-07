@@ -69,11 +69,9 @@ type DatabaseSort struct {
 
 // DatabaseViewConfig stores filters, sorts, and grouping for a DatabaseView.
 type DatabaseViewConfig struct {
-	Filters           []DatabaseFilter `json:"filters,omitempty"`
-	Sorts             []DatabaseSort   `json:"sorts,omitempty"`
-	GroupBy           string           `json:"group_by,omitempty"`
-	CoverPropertyID   string           `json:"cover_property_id,omitempty"`
-	VisibleProperties []string         `json:"visible_properties,omitempty"`
+	Filters []DatabaseFilter `json:"filters,omitempty"`
+	Sorts   []DatabaseSort   `json:"sorts,omitempty"`
+	GroupBy string           `json:"group_by,omitempty"`
 }
 
 // DatabaseView stores a saved view configuration for a Database Note.
@@ -160,6 +158,33 @@ func (h *Handler) fetchAccessibleDatabase(w http.ResponseWriter, r *http.Request
 	return existing, true
 }
 
+func scanDatabaseProperty(scanner interface{ Scan(...any) error }) (DatabaseProperty, error) {
+	var p DatabaseProperty
+	var propType string
+	if err := scanner.Scan(&p.ID, &p.DatabaseID, &p.Name, &propType, &p.Options, &p.SortOrder, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		return DatabaseProperty{}, err
+	}
+	p.Type = PropertyType(propType)
+	if len(p.Options) == 0 {
+		p.Options = json.RawMessage(`{}`)
+	}
+	return p, nil
+}
+
+func scanDatabaseView(scanner interface{ Scan(...any) error }) (DatabaseView, error) {
+	var v DatabaseView
+	var viewType string
+	var rawCfg []byte
+	if err := scanner.Scan(&v.ID, &v.DatabaseID, &v.Name, &viewType, &rawCfg, &v.SortOrder, &v.CreatedAt, &v.UpdatedAt); err != nil {
+		return DatabaseView{}, err
+	}
+	v.Type = ViewType(viewType)
+	if len(rawCfg) > 0 {
+		_ = json.Unmarshal(rawCfg, &v.Config)
+	}
+	return v, nil
+}
+
 func (h *Handler) listDatabaseProperties(ctx context.Context, databaseID string) ([]DatabaseProperty, error) {
 	rows, err := h.pool.Query(ctx, `
 		SELECT id::text, database_id::text, name, type, options, sort_order, created_at, updated_at
@@ -174,14 +199,9 @@ func (h *Handler) listDatabaseProperties(ctx context.Context, databaseID string)
 
 	props := make([]DatabaseProperty, 0)
 	for rows.Next() {
-		var p DatabaseProperty
-		var propType string
-		if err := rows.Scan(&p.ID, &p.DatabaseID, &p.Name, &propType, &p.Options, &p.SortOrder, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		p, err := scanDatabaseProperty(rows)
+		if err != nil {
 			return nil, err
-		}
-		p.Type = PropertyType(propType)
-		if len(p.Options) == 0 {
-			p.Options = json.RawMessage(`{}`)
 		}
 		props = append(props, p)
 	}
@@ -202,15 +222,9 @@ func (h *Handler) listDatabaseViews(ctx context.Context, databaseID string) ([]D
 
 	views := make([]DatabaseView, 0)
 	for rows.Next() {
-		var v DatabaseView
-		var viewType string
-		var rawCfg []byte
-		if err := rows.Scan(&v.ID, &v.DatabaseID, &v.Name, &viewType, &rawCfg, &v.SortOrder, &v.CreatedAt, &v.UpdatedAt); err != nil {
+		v, err := scanDatabaseView(rows)
+		if err != nil {
 			return nil, err
-		}
-		v.Type = ViewType(viewType)
-		if len(rawCfg) > 0 {
-			_ = json.Unmarshal(rawCfg, &v.Config)
 		}
 		views = append(views, v)
 	}

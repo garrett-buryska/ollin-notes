@@ -146,10 +146,27 @@ func TestDatabasesCRUDQueryAndPermissions(t *testing.T) {
 		donePropID:   true,
 	})
 
-	// 5. Verify child row is a full Note accessible via GET /api/notes/{rowId}.
+	// 5. Verify child row is a full Note accessible via GET /api/notes/{rowId} and editable via PATCH /api/notes/{rowId}.
 	rowNoteRec := doReq(t, handler, http.MethodGet, "/api/notes/"+row1, bobHeaders, "")
 	if rowNoteRec.Code != http.StatusOK {
 		t.Fatalf("GET row note = %d, want 200: %s", rowNoteRec.Code, rowNoteRec.Body.String())
+	}
+	editRowRec := doReq(t, handler, http.MethodPatch, "/api/notes/"+row1, aliceHeaders,
+		`{"body":"# Paint walls\nUpdated rich body."}`)
+	if editRowRec.Code != http.StatusOK {
+		t.Fatalf("PATCH row note = %d, want 200: %s", editRowRec.Code, editRowRec.Body.String())
+	}
+
+	// 5b. Property PATCH & DELETE.
+	tempPropID := createProp(`{"name":"Temp","type":"text"}`)
+	patchPropRec := doReq(t, handler, http.MethodPatch, "/api/databases/"+dbID+"/properties/"+tempPropID, aliceHeaders,
+		`{"name":"Temporary"}`)
+	if patchPropRec.Code != http.StatusOK {
+		t.Fatalf("PATCH property = %d, want 200: %s", patchPropRec.Code, patchPropRec.Body.String())
+	}
+	delPropRec := doReq(t, handler, http.MethodDelete, "/api/databases/"+dbID+"/properties/"+tempPropID, aliceHeaders, "")
+	if delPropRec.Code != http.StatusOK {
+		t.Fatalf("DELETE property = %d, want 200: %s", delPropRec.Code, delPropRec.Body.String())
 	}
 
 	// 6. Save a Kanban view with multi-filter, multi-sort, and grouping by Status.
@@ -218,7 +235,14 @@ func TestDatabasesCRUDQueryAndPermissions(t *testing.T) {
 		t.Fatalf("PATCH row properties = %d, want 200: %s", patchRec.Code, patchRec.Body.String())
 	}
 
-	// 9. Soft-delete row3 via DELETE /api/databases/{id}/rows/{rowId}.
+	// 9. POST /api/databases/{id}/query with explicit multi-filter + multi-sort + group_by.
+	postQueryRec := doReq(t, handler, http.MethodPost, "/api/databases/"+dbID+"/query", bobHeaders,
+		fmt.Sprintf(`{"filters":[{"property_id":%q,"operator":"equals","value":"Doing"}],"sorts":[{"property_id":"title","direction":"asc"}],"group_by":%q}`, statusPropID, statusPropID))
+	if postQueryRec.Code != http.StatusOK {
+		t.Fatalf("POST /query = %d, want 200: %s", postQueryRec.Code, postQueryRec.Body.String())
+	}
+
+	// 10. Soft-delete row3 via DELETE /api/databases/{id}/rows/{rowId}.
 	delRec := doReq(t, handler, http.MethodDelete, "/api/databases/"+dbID+"/rows/"+row3, aliceHeaders, "")
 	if delRec.Code != http.StatusOK {
 		t.Fatalf("DELETE row = %d, want 200: %s", delRec.Code, delRec.Body.String())
