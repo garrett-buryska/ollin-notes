@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <rect width="64" height="64" rx="14" fill="#B45309" />
-  <path d="M18 14H39L48 23V48C48 49.6569 46.6569 51 45 51H18C16.3431 51 15 49.6569 15 48V17C15 15.3431 16.3431 14 18 14Z" fill="#FFFFFF" />
-  <path d="M39 14L48 23H41C39.8954 23 39 22.1046 39 21V14Z" fill="#FDE68A" />
-  <rect x="21" y="29" width="21" height="3.5" rx="1.75" fill="#B45309" />
-  <rect x="21" y="36" width="21" height="3.5" rx="1.75" fill="#D97706" />
+  <path d="M19 14H39L49 24V46C49 48.2091 47.2091 50 45 50H19C16.7909 50 15 48.2091 15 46V18C15 15.7909 16.7909 14 19 14Z" fill="#FAFAF9" />
+  <path d="M39 14L49 24H42C40.3431 24 39 22.6569 39 21V14Z" fill="#FDE68A" />
+  <rect x="21" y="29" width="22" height="3.5" rx="1.75" fill="#B45309" />
+  <rect x="21" y="36" width="22" height="3.5" rx="1.75" fill="#D97706" />
   <rect x="21" y="43" width="14" height="3.5" rx="1.75" fill="#F59E0B" />
 </svg>
