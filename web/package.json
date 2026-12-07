@@ -10,11 +10,19 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
+    "@tiptap/extension-code-block-lowlight": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
     "@tiptap/extension-task-item": "^3.35.1",
     "@tiptap/extension-task-list": "^3.35.1",
     "@tiptap/pm": "^3.35.1",
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
+    "@types/katex": "^0.16.8",
+    "d3-force": "^3.0.1",
+    "katex": "^0.19.1",
+    "lowlight": "^3.3.0",
+    "mermaid": "^12.4.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tiptap-markdown": "^0.9.0"
@@ -24,6 +32,7 @@
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.2.0",
     "@testing-library/user-event": "^14.6.1",
+    "@types/d3-force": "^3.0.10",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

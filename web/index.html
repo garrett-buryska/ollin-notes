@@ -5,8 +5,38 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <title>Ollin Notes</title>
+    <script>
+      (function () {
+        try {
+          var raw = window.localStorage.getItem("ollin-notes-appearance");
+          var root = document.documentElement;
+          if (!raw) {
+            root.dataset.theme = "vellum-paper";
+            root.dataset.paperTexture = "blank";
+            root.dataset.cornerRadius = "soft";
+            root.dataset.fontPairing = "literary";
+            root.dataset.pageWidth = "standard";
+            return;
+          }
+          var p = JSON.parse(raw);
+          root.dataset.theme = p.theme_id || "vellum-paper";
+          root.dataset.paperTexture = p.paper_texture || "blank";
+          root.dataset.cornerRadius = p.corner_radius || "soft";
+          root.dataset.fontPairing = p.font_pairing || "literary";
+          root.dataset.pageWidth = p.page_width || "standard";
+          if (p.workspace_layout) root.dataset.workspaceLayout = p.workspace_layout;
+          if (p.font_size_px) root.style.setProperty("--ollin-font-size", p.font_size_px + "px");
+          if (p.line_height) root.style.setProperty("--ollin-line-height", String(p.line_height));
+          if (p.custom_tokens && typeof p.custom_tokens === "object") {
+            ["accent", "surface", "canvas"].forEach(function (k) {
+              if (p.custom_tokens[k]) root.style.setProperty("--ollin-" + k, p.custom_tokens[k]);
+            });
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-stone-50 text-stone-900 antialiased">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

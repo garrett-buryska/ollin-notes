@@ -14,5 +14,10 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     globals: true,
+    server: {
+      deps: {
+        inline: ["@excalidraw/excalidraw", "open-color"],
+      },
+    },
   },
 });

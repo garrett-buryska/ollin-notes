@@ -66,13 +66,13 @@ func setupTestEnv(t *testing.T) (*pgxpool.Pool, http.Handler) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatalf("migrate test db: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE TABLE notes RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatalf("truncate notes: %v", err)
+	if _, err := pool.Exec(ctx, `TRUNCATE TABLE note_versions, note_attachments, notes, notebooks, appearance_profiles RESTART IDENTITY CASCADE`); err != nil {
+		t.Fatalf("truncate tables: %v", err)
 	}
 
 	fc := newFakeCore(t, "test-app-token")
 	coreClient := core.NewClient(fc.server.URL, "test-app-token")
-	handler := server.New(pool, coreClient)
+	handler := server.New(pool, coreClient, t.TempDir())
 	return pool, handler
 }
 
@@ -192,6 +192,12 @@ type noteResponse struct {
 		LastEditedByUsername string   `json:"last_edited_by_username"`
 		Title                string   `json:"title"`
 		Body                 string   `json:"body"`
+		Kind                 string   `json:"kind"`
+		Space                string   `json:"space"`
+		ParentNotebookID     string   `json:"parent_notebook_id"`
+		ParentDatabaseID     string   `json:"parent_database_id"`
+		IsPinned             bool     `json:"is_pinned"`
+		IsTemplate           bool     `json:"is_template"`
 		Visibility           string   `json:"visibility"`
 		Tags                 []string `json:"tags"`
 	} `json:"note"`
@@ -292,6 +298,253 @@ func TestNotesCRUDPermissionsSharingAndSearch(t *testing.T) {
 	}
 }
 
+type notebookResponse struct {
+	Notebook struct {
+		ID            string `json:"id"`
+		OwnerID       string `json:"owner_id"`
+		OwnerUsername string `json:"owner_username"`
+		Space         string `json:"space"`
+		ParentID      string `json:"parent_id"`
+		Name          string `json:"name"`
+		SortOrder     int    `json:"sort_order"`
+	} `json:"notebook"`
+}
+
+func TestNotebooksCRUDNestingAndPermissions(t *testing.T) {
+	_, h := setupTestEnv(t)
+
+	// 1. Alice creates a Private Notebook and a nested child Notebook.
+	createJournal := doReq(t, h, http.MethodPost, "/api/notebooks", aliceHeaders(), `{"name":"Journal","space":"private"}`)
+	if createJournal.Code != http.StatusCreated {
+		t.Fatalf("POST /api/notebooks = %d, want 201: %s", createJournal.Code, createJournal.Body.String())
+	}
+	var journal notebookResponse
+	if err := json.Unmarshal(createJournal.Body.Bytes(), &journal); err != nil {
+		t.Fatalf("decode journal notebook: %v", err)
+	}
+	if journal.Notebook.Space != "private" || journal.Notebook.Name != "Journal" || journal.Notebook.ParentID != "" {
+		t.Fatalf("unexpected journal notebook: %+v", journal.Notebook)
+	}
+
+	createNested := doReq(t, h, http.MethodPost, "/api/notebooks", aliceHeaders(), `{"name":"2026","parent_id":"`+journal.Notebook.ID+`"}`)
+	if createNested.Code != http.StatusCreated {
+		t.Fatalf("POST nested notebook = %d, want 201: %s", createNested.Code, createNested.Body.String())
+	}
+	var nested notebookResponse
+	if err := json.Unmarshal(createNested.Body.Bytes(), &nested); err != nil {
+		t.Fatalf("decode nested notebook: %v", err)
+	}
+	if nested.Notebook.ParentID != journal.Notebook.ID || nested.Notebook.Space != "private" {
+		t.Fatalf("unexpected nested notebook: %+v", nested.Notebook)
+	}
+
+	// 2. Bob cannot see, nest under, rename, or delete Alice's private Notebook.
+	bobList := doReq(t, h, http.MethodGet, "/api/notebooks", bobHeaders(), "")
+	if bobList.Code != http.StatusOK || strings.Contains(bobList.Body.String(), journal.Notebook.ID) {
+		t.Fatalf("bob should not see alice private notebook: %d %s", bobList.Code, bobList.Body.String())
+	}
+	bobNestDenied := doReq(t, h, http.MethodPost, "/api/notebooks", bobHeaders(), `{"name":"Hack","space":"private","parent_id":"`+journal.Notebook.ID+`"}`)
+	if bobNestDenied.Code != http.StatusNotFound {
+		t.Fatalf("bob POST under alice private notebook = %d, want 404", bobNestDenied.Code)
+	}
+	bobRenameDenied := doReq(t, h, http.MethodPatch, "/api/notebooks/"+journal.Notebook.ID, bobHeaders(), `{"name":"Hacked"}`)
+	if bobRenameDenied.Code != http.StatusNotFound {
+		t.Fatalf("bob PATCH alice private notebook = %d, want 404", bobRenameDenied.Code)
+	}
+
+	// 3. Alice creates a Household Notebook; Bob can list, nest under it, rename, and move.
+	createKitchen := doReq(t, h, http.MethodPost, "/api/notebooks", aliceHeaders(), `{"name":"Kitchen","space":"household"}`)
+	if createKitchen.Code != http.StatusCreated {
+		t.Fatalf("POST household notebook = %d, want 201: %s", createKitchen.Code, createKitchen.Body.String())
+	}
+	var kitchen notebookResponse
+	if err := json.Unmarshal(createKitchen.Body.Bytes(), &kitchen); err != nil {
+		t.Fatalf("decode kitchen notebook: %v", err)
+	}
+
+	bobCreateChild := doReq(t, h, http.MethodPost, "/api/notebooks", bobHeaders(), `{"name":"Recipes","space":"household","parent_id":"`+kitchen.Notebook.ID+`"}`)
+	if bobCreateChild.Code != http.StatusCreated {
+		t.Fatalf("bob POST child under household notebook = %d, want 201: %s", bobCreateChild.Code, bobCreateChild.Body.String())
+	}
+	var recipes notebookResponse
+	if err := json.Unmarshal(bobCreateChild.Body.Bytes(), &recipes); err != nil {
+		t.Fatalf("decode recipes notebook: %v", err)
+	}
+
+	// Cycle prevention: cannot move Kitchen under its own child Recipes.
+	cycleAttempt := doReq(t, h, http.MethodPatch, "/api/notebooks/"+kitchen.Notebook.ID, aliceHeaders(), `{"parent_id":"`+recipes.Notebook.ID+`"}`)
+	if cycleAttempt.Code != http.StatusBadRequest {
+		t.Fatalf("cycle move = %d, want 400: %s", cycleAttempt.Code, cycleAttempt.Body.String())
+	}
+
+	// Bob renames Recipes and moves it to root (parent_id: "").
+	bobRename := doReq(t, h, http.MethodPatch, "/api/notebooks/"+recipes.Notebook.ID, bobHeaders(), `{"name":"Dinner Recipes","parent_id":""}`)
+	if bobRename.Code != http.StatusOK {
+		t.Fatalf("bob PATCH household notebook = %d, want 200: %s", bobRename.Code, bobRename.Body.String())
+	}
+	var renamed notebookResponse
+	if err := json.Unmarshal(bobRename.Body.Bytes(), &renamed); err != nil {
+		t.Fatalf("decode renamed notebook: %v", err)
+	}
+	if renamed.Notebook.Name != "Dinner Recipes" || renamed.Notebook.ParentID != "" {
+		t.Fatalf("unexpected renamed notebook: %+v", renamed.Notebook)
+	}
+
+	// Bob cannot delete Alice's household notebook (403); Admin can delete it (204).
+	bobDeleteDenied := doReq(t, h, http.MethodDelete, "/api/notebooks/"+kitchen.Notebook.ID, bobHeaders(), "")
+	if bobDeleteDenied.Code != http.StatusForbidden {
+		t.Fatalf("bob DELETE alice household notebook = %d, want 403", bobDeleteDenied.Code)
+	}
+	adminDeleteOK := doReq(t, h, http.MethodDelete, "/api/notebooks/"+kitchen.Notebook.ID, adminHeaders(), "")
+	if adminDeleteOK.Code != http.StatusNoContent {
+		t.Fatalf("admin DELETE household notebook = %d, want 204: %s", adminDeleteOK.Code, adminDeleteOK.Body.String())
+	}
+}
+
+func TestUnifiedNotesSpacesFilteringAndOverrides(t *testing.T) {
+	_, h := setupTestEnv(t)
+
+	// 1. Alice creates a Private Notebook "Work" and a database Note inside it.
+	nbRec := doReq(t, h, http.MethodPost, "/api/notebooks", aliceHeaders(), `{"name":"Work","space":"private"}`)
+	if nbRec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/notebooks = %d, want 201", nbRec.Code)
+	}
+	var workNB notebookResponse
+	if err := json.Unmarshal(nbRec.Body.Bytes(), &workNB); err != nil {
+		t.Fatalf("decode notebook: %v", err)
+	}
+
+	dbNoteRec := doReq(t, h, http.MethodPost, "/api/notes", aliceHeaders(), `{
+		"title": "Projects",
+		"kind": "database",
+		"parent_notebook_id": "`+workNB.Notebook.ID+`"
+	}`)
+	if dbNoteRec.Code != http.StatusCreated {
+		t.Fatalf("POST database note = %d, want 201: %s", dbNoteRec.Code, dbNoteRec.Body.String())
+	}
+	var dbNote noteResponse
+	if err := json.Unmarshal(dbNoteRec.Body.Bytes(), &dbNote); err != nil {
+		t.Fatalf("decode dbNote: %v", err)
+	}
+	if dbNote.Note.Kind != "database" || dbNote.Note.Space != "private" || dbNote.Note.ParentNotebookID != workNB.Notebook.ID || dbNote.Note.Visibility != "private" {
+		t.Fatalf("unexpected dbNote fields: %+v", dbNote.Note)
+	}
+
+	// 2. Alice creates a pinned Canvas in Private Space with household_view override.
+	canvasRec := doReq(t, h, http.MethodPost, "/api/notes", aliceHeaders(), `{
+		"title": "Architecture",
+		"kind": "canvas",
+		"space": "private",
+		"visibility": "household_view",
+		"is_pinned": true
+	}`)
+	if canvasRec.Code != http.StatusCreated {
+		t.Fatalf("POST canvas note = %d, want 201: %s", canvasRec.Code, canvasRec.Body.String())
+	}
+	var canvasNote noteResponse
+	if err := json.Unmarshal(canvasRec.Body.Bytes(), &canvasNote); err != nil {
+		t.Fatalf("decode canvasNote: %v", err)
+	}
+
+	// 3. Alice creates a Household Note (defaults to household_edit) and a private-override Note in Household Space.
+	sharedRec := doReq(t, h, http.MethodPost, "/api/notes", aliceHeaders(), `{
+		"title": "Shared Doc",
+		"space": "household",
+		"body": "Everyone can edit"
+	}`)
+	if sharedRec.Code != http.StatusCreated {
+		t.Fatalf("POST household note = %d, want 201: %s", sharedRec.Code, sharedRec.Body.String())
+	}
+	var sharedNote noteResponse
+	if err := json.Unmarshal(sharedRec.Body.Bytes(), &sharedNote); err != nil {
+		t.Fatalf("decode sharedNote: %v", err)
+	}
+	if sharedNote.Note.Kind != "document" || sharedNote.Note.Space != "household" || sharedNote.Note.Visibility != "household_edit" {
+		t.Fatalf("unexpected sharedNote fields: %+v", sharedNote.Note)
+	}
+
+	hiddenHouseholdRec := doReq(t, h, http.MethodPost, "/api/notes", aliceHeaders(), `{
+		"title": "Private Draft in Household",
+		"space": "household",
+		"visibility": "private"
+	}`)
+	if hiddenHouseholdRec.Code != http.StatusCreated {
+		t.Fatalf("POST private-override household note = %d, want 201", hiddenHouseholdRec.Code)
+	}
+	var hiddenNote noteResponse
+	if err := json.Unmarshal(hiddenHouseholdRec.Body.Bytes(), &hiddenNote); err != nil {
+		t.Fatalf("decode hiddenNote: %v", err)
+	}
+
+	// 4. Bob filtering by space=private sees only Architecture (household_view override), not Projects.
+	bobPriv := doReq(t, h, http.MethodGet, "/api/notes?space=private", bobHeaders(), "")
+	if bobPriv.Code != http.StatusOK {
+		t.Fatalf("bob GET space=private = %d, want 200", bobPriv.Code)
+	}
+	if !strings.Contains(bobPriv.Body.String(), canvasNote.Note.ID) || strings.Contains(bobPriv.Body.String(), dbNote.Note.ID) {
+		t.Fatalf("unexpected bob space=private results: %s", bobPriv.Body.String())
+	}
+
+	// 5. Bob filtering by space=household sees Shared Doc, not Private Draft in Household.
+	bobHouse := doReq(t, h, http.MethodGet, "/api/notes?space=household", bobHeaders(), "")
+	if bobHouse.Code != http.StatusOK {
+		t.Fatalf("bob GET space=household = %d, want 200", bobHouse.Code)
+	}
+	if !strings.Contains(bobHouse.Body.String(), sharedNote.Note.ID) || strings.Contains(bobHouse.Body.String(), hiddenNote.Note.ID) {
+		t.Fatalf("unexpected bob space=household results: %s", bobHouse.Body.String())
+	}
+
+	// 6. Alice filters by notebook_id and kind.
+	byNB := doReq(t, h, http.MethodGet, "/api/notes?notebook_id="+workNB.Notebook.ID, aliceHeaders(), "")
+	if byNB.Code != http.StatusOK || !strings.Contains(byNB.Body.String(), dbNote.Note.ID) || strings.Contains(byNB.Body.String(), canvasNote.Note.ID) {
+		t.Fatalf("unexpected notebook_id filter results: %d %s", byNB.Code, byNB.Body.String())
+	}
+	byKind := doReq(t, h, http.MethodGet, "/api/notes?kind=canvas", aliceHeaders(), "")
+	if byKind.Code != http.StatusOK || !strings.Contains(byKind.Body.String(), canvasNote.Note.ID) || strings.Contains(byKind.Body.String(), dbNote.Note.ID) {
+		t.Fatalf("unexpected kind=canvas filter results: %d %s", byKind.Code, byKind.Body.String())
+	}
+
+	// 7. Bob cannot place a note in Alice's private notebook; mismatched space+notebook returns 400.
+	bobInAliceNB := doReq(t, h, http.MethodPost, "/api/notes", bobHeaders(), `{"title":"Intruder","parent_notebook_id":"`+workNB.Notebook.ID+`"}`)
+	if bobInAliceNB.Code != http.StatusNotFound {
+		t.Fatalf("bob POST in alice private notebook = %d, want 404", bobInAliceNB.Code)
+	}
+	mismatchSpace := doReq(t, h, http.MethodPost, "/api/notes", aliceHeaders(), `{"title":"Mismatch","space":"household","parent_notebook_id":"`+workNB.Notebook.ID+`"}`)
+	if mismatchSpace.Code != http.StatusBadRequest {
+		t.Fatalf("mismatched space+notebook = %d, want 400", mismatchSpace.Code)
+	}
+
+	// 8. Partial PATCH updates is_pinned without requiring title/body.
+	pinRec := doReq(t, h, http.MethodPatch, "/api/notes/"+sharedNote.Note.ID, bobHeaders(), `{"is_pinned":true}`)
+	if pinRec.Code != http.StatusOK {
+		t.Fatalf("PATCH is_pinned = %d, want 200: %s", pinRec.Code, pinRec.Body.String())
+	}
+	var pinnedNote noteResponse
+	if err := json.Unmarshal(pinRec.Body.Bytes(), &pinnedNote); err != nil {
+		t.Fatalf("decode pinnedNote: %v", err)
+	}
+	if !pinnedNote.Note.IsPinned || pinnedNote.Note.Title != "Shared Doc" {
+		t.Fatalf("unexpected pinnedNote: %+v", pinnedNote.Note)
+	}
+
+	// 9. Deleting Work notebook preserves Projects note as unfiled.
+	delNB := doReq(t, h, http.MethodDelete, "/api/notebooks/"+workNB.Notebook.ID, aliceHeaders(), "")
+	if delNB.Code != http.StatusNoContent {
+		t.Fatalf("DELETE notebook = %d, want 204", delNB.Code)
+	}
+	afterDelNote := doReq(t, h, http.MethodGet, "/api/notes/"+dbNote.Note.ID, aliceHeaders(), "")
+	if afterDelNote.Code != http.StatusOK {
+		t.Fatalf("GET note after notebook delete = %d, want 200", afterDelNote.Code)
+	}
+	var unfiled noteResponse
+	if err := json.Unmarshal(afterDelNote.Body.Bytes(), &unfiled); err != nil {
+		t.Fatalf("decode unfiled note: %v", err)
+	}
+	if unfiled.Note.ParentNotebookID != "" {
+		t.Fatalf("expected parent_notebook_id to be cleared after notebook delete, got %q", unfiled.Note.ParentNotebookID)
+	}
+}
+
 func TestManifestAndIcon(t *testing.T) {
 	raw, err := os.ReadFile("../../ollin-app.json")
 	if err != nil {
@@ -307,7 +560,7 @@ func TestManifestAndIcon(t *testing.T) {
 		t.Fatalf("manifest.Icon = %q, want /icon.svg", manifest.Icon)
 	}
 
-	h := server.New(nil, nil)
+	h := server.New(nil, nil, t.TempDir())
 	rec := doReq(t, h, http.MethodGet, manifest.Icon, nil, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET %s status = %d, want 200", manifest.Icon, rec.Code)
@@ -317,5 +570,94 @@ func TestManifestAndIcon(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "<svg") {
 		t.Fatalf("GET %s body does not contain <svg", manifest.Icon)
+	}
+}
+
+func TestRichBlockDocumentNoteRoundTrip(t *testing.T) {
+	_, h := setupTestEnv(t)
+
+	initialBody := strings.Join([]string{
+		"# Architecture",
+		"",
+		"[[toc]]",
+		"",
+		"> [!INFO]",
+		"> Initial callout",
+		"",
+		":::toggle Details",
+		"Hidden detail",
+		":::",
+		"",
+		"| Col A | Col B |",
+		"| --- | --- |",
+		"| 1 | 2 |",
+	}, "\n")
+
+	createPayload, _ := json.Marshal(map[string]any{
+		"title":      "Rich Block Doc",
+		"body":       initialBody,
+		"kind":       "document",
+		"space":      "private",
+		"visibility": "private",
+		"tags":       []string{"spec"},
+	})
+	createRec := doReq(t, h, http.MethodPost, "/api/notes", aliceHeaders(), string(createPayload))
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("POST /api/notes = %d (%s), want 201", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Note struct {
+			ID   string `json:"id"`
+			Body string `json:"body"`
+		} `json:"note"`
+	}
+	if err := json.Unmarshal(createRec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created note: %v", err)
+	}
+	if created.Note.Body != initialBody {
+		t.Fatalf("created body mismatch:\ngot:  %q\nwant: %q", created.Note.Body, initialBody)
+	}
+
+	updatedBody := strings.Join([]string{
+		initialBody,
+		"",
+		":::bookmark[Ollin](https://ollin.local) Self-hosted",
+		"",
+		"$$",
+		"\\int_0^1 x^2 dx",
+		"$$",
+		"",
+		"```mermaid",
+		"graph TD;",
+		"  A-->B;",
+		"```",
+	}, "\n")
+
+	updatePayload, _ := json.Marshal(map[string]any{
+		"title": "Rich Block Doc",
+		"body":  updatedBody,
+		"kind":  "document",
+		"space": "private",
+		"tags":  []string{"spec"},
+	})
+	putRec := doReq(t, h, http.MethodPut, "/api/notes/"+created.Note.ID, aliceHeaders(), string(updatePayload))
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/notes/%s = %d (%s), want 200", created.Note.ID, putRec.Code, putRec.Body.String())
+	}
+
+	getRec := doReq(t, h, http.MethodGet, "/api/notes/"+created.Note.ID, aliceHeaders(), "")
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/notes/%s = %d, want 200", created.Note.ID, getRec.Code)
+	}
+	var reloaded struct {
+		Note struct {
+			Body string `json:"body"`
+		} `json:"note"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &reloaded); err != nil {
+		t.Fatalf("decode reloaded note: %v", err)
+	}
+	if reloaded.Note.Body != updatedBody {
+		t.Fatalf("reloaded body mismatch:\ngot:  %q\nwant: %q", reloaded.Note.Body, updatedBody)
 	}
 }
