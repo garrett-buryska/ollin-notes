@@ -70,6 +70,8 @@ export interface WorkspaceLayoutMeta {
   shortLabel: string;
   description: string;
   shortcut: string;
+  supportsSidebar: boolean;
+  supportsInspector: boolean;
 }
 
 export const WORKSPACE_LAYOUTS: WorkspaceLayoutMeta[] = [
@@ -79,6 +81,8 @@ export const WORKSPACE_LAYOUTS: WorkspaceLayoutMeta[] = [
     shortLabel: "3-Pane",
     description: "Spaces & notebooks sidebar, paper editor, and context inspector",
     shortcut: "1",
+    supportsSidebar: true,
+    supportsInspector: true,
   },
   {
     id: "focus-zen",
@@ -86,6 +90,8 @@ export const WORKSPACE_LAYOUTS: WorkspaceLayoutMeta[] = [
     shortLabel: "Focus",
     description: "Distraction-free writing canvas with collapsible navigation",
     shortcut: "2",
+    supportsSidebar: false,
+    supportsInspector: false,
   },
   {
     id: "split-tabs",
@@ -93,6 +99,8 @@ export const WORKSPACE_LAYOUTS: WorkspaceLayoutMeta[] = [
     shortLabel: "Split Tabs",
     description: "Open multiple notes in tabs with side-by-side split view",
     shortcut: "3",
+    supportsSidebar: true,
+    supportsInspector: false,
   },
   {
     id: "card-gallery",
@@ -100,8 +108,14 @@ export const WORKSPACE_LAYOUTS: WorkspaceLayoutMeta[] = [
     shortLabel: "Gallery",
     description: "Visual card grid of notes with quick-open editor drawer",
     shortcut: "4",
+    supportsSidebar: false,
+    supportsInspector: false,
   },
 ];
+
+export function getWorkspaceLayoutMeta(layout: WorkspaceLayout): WorkspaceLayoutMeta {
+  return WORKSPACE_LAYOUTS.find((l) => l.id === layout) ?? WORKSPACE_LAYOUTS[0];
+}
 
 export interface CuratedThemeMeta {
   id: Exclude<ThemeId, "custom">;
@@ -231,6 +245,34 @@ export function saveAppearanceToStorage(profile: AppearanceProfile): void {
   } catch {
     // Ignore storage quota or private-mode errors.
   }
+}
+
+export async function saveAppearanceToServer(
+  profile: AppearanceProfile,
+): Promise<AppearanceProfile | null> {
+  const res = await fetch("/api/appearance", {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      theme_id: profile.theme_id,
+      custom_tokens: profile.custom_tokens,
+      paper_texture: profile.paper_texture,
+      corner_radius: profile.corner_radius,
+      font_pairing: profile.font_pairing,
+      font_size_px: profile.font_size_px,
+      line_height: profile.line_height,
+      page_width: profile.page_width,
+      workspace_layout: profile.workspace_layout,
+      layout_state: profile.layout_state,
+    }),
+  });
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(payload.error ?? "Failed to save appearance");
+  }
+  const data = (await res.json()) as { appearance?: AppearanceProfile };
+  return data.appearance ?? null;
 }
 
 export function loadAppearanceFromStorage(): AppearanceProfile | null {

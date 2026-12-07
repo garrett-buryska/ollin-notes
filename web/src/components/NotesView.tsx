@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   applyAppearanceToDocument,
   DEFAULT_APPEARANCE,
+  getWorkspaceLayoutMeta,
   loadAppearanceFromStorage,
+  saveAppearanceToServer,
   saveAppearanceToStorage,
   WORKSPACE_LAYOUTS,
   type AppearanceProfile,
@@ -99,23 +101,7 @@ export function NotesView({
       setInternalAppearance(next);
       applyAppearanceToDocument(next);
       saveAppearanceToStorage(next);
-      void fetch("/api/appearance", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          theme_id: next.theme_id,
-          custom_tokens: next.custom_tokens,
-          paper_texture: next.paper_texture,
-          corner_radius: next.corner_radius,
-          font_pairing: next.font_pairing,
-          font_size_px: next.font_size_px,
-          line_height: next.line_height,
-          page_width: next.page_width,
-          workspace_layout: next.workspace_layout,
-          layout_state: next.layout_state,
-        }),
-      }).catch(() => {});
+      void saveAppearanceToServer(next).catch(() => {});
     },
     [onAppearanceChange],
   );
@@ -611,9 +597,22 @@ export function NotesView({
         return;
       }
 
-      const remaining = notes.filter((n) => n.id !== selectedId);
+      const deletedId = selectedId;
+      const remaining = notes.filter((n) => n.id !== deletedId);
       setNotes(remaining);
       setConfirmDelete(false);
+      const prevTabs = layoutState.open_tabs ?? [];
+      const nextTabs = prevTabs.filter((id) => id !== deletedId);
+      const nextSplit = layoutState.split_note_id === deletedId ? "" : layoutState.split_note_id ?? "";
+      const nextActive =
+        layoutState.active_tab === deletedId ? (remaining[0]?.id ?? "") : layoutState.active_tab ?? "";
+      if (
+        nextTabs.length !== prevTabs.length ||
+        nextSplit !== (layoutState.split_note_id ?? "") ||
+        nextActive !== (layoutState.active_tab ?? "")
+      ) {
+        updateLayoutState({ open_tabs: nextTabs, split_note_id: nextSplit, active_tab: nextActive });
+      }
       if (remaining.length > 0) {
         selectNote(remaining[0]);
       } else {
@@ -699,9 +698,9 @@ export function NotesView({
     );
   }
 
-  const showDesktopSidebar =
-    (workspaceLayout === "atelier-3pane" || workspaceLayout === "split-tabs") && !sidebarCollapsed;
-  const showDesktopInspector = workspaceLayout === "atelier-3pane" && inspectorOpen;
+  const layoutMeta = getWorkspaceLayoutMeta(workspaceLayout);
+  const showDesktopSidebar = layoutMeta.supportsSidebar && !sidebarCollapsed;
+  const showDesktopInspector = layoutMeta.supportsInspector && inspectorOpen;
 
   let desktopGridClass = "grid gap-6 items-start";
   if (workspaceLayout === "atelier-3pane") {
@@ -726,7 +725,7 @@ export function NotesView({
             type="button"
             aria-label="Open spaces drawer"
             onClick={() => setMobileDrawerOpen(true)}
-            className="md:hidden rounded-lg border px-2.5 py-1.5 text-xs font-medium"
+            className={`${workspaceLayout === "focus-zen" ? "" : "md:hidden "}rounded-lg border px-2.5 py-1.5 text-xs font-medium`}
             style={{
               borderColor: "var(--ollin-border)",
               backgroundColor: "var(--ollin-surface)",
@@ -1091,12 +1090,7 @@ export function NotesView({
         {showDesktopInspector && (
           <NoteInspectorPane
             note={selectedNote}
-            body={body}
-            kind={kind}
-            space={space}
-            parentNotebookId={parentNotebookId}
-            visibility={visibility}
-            tags={tags}
+            draft={{ body, kind, space, parentNotebookId, visibility, tags }}
             notebooks={notebooks}
           />
         )}
@@ -1104,7 +1098,7 @@ export function NotesView({
       )}
 
       {mobileDrawerOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div className={`fixed inset-0 z-40 flex ${workspaceLayout === "focus-zen" ? "" : "md:hidden"}`}>
           <div
             className="fixed inset-0 bg-black/40"
             onClick={() => setMobileDrawerOpen(false)}

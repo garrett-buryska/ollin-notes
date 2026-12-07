@@ -6,6 +6,7 @@ import {
   DEFAULT_APPEARANCE,
   isDarkTheme,
   loadAppearanceFromStorage,
+  saveAppearanceToServer,
   saveAppearanceToStorage,
   type AppearanceProfile,
 } from "./lib/appearance";
@@ -118,30 +119,9 @@ export function App() {
     setAppearanceError(null);
     setSavingAppearance(true);
     try {
-      const res = await fetch("/api/appearance", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          theme_id: next.theme_id,
-          custom_tokens: next.custom_tokens,
-          paper_texture: next.paper_texture,
-          corner_radius: next.corner_radius,
-          font_pairing: next.font_pairing,
-          font_size_px: next.font_size_px,
-          line_height: next.line_height,
-          page_width: next.page_width,
-          workspace_layout: next.workspace_layout,
-          layout_state: next.layout_state,
-        }),
-      });
-      if (!res.ok) {
-        const payload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(payload.error ?? "Failed to save appearance");
-      }
-      const data = (await res.json()) as { appearance?: AppearanceProfile };
-      if (data.appearance) {
-        syncAppearance(data.appearance);
+      const saved = await saveAppearanceToServer(next);
+      if (saved) {
+        syncAppearance(saved);
       }
     } catch (err) {
       setAppearanceError(err instanceof Error ? err.message : "Failed to save appearance");

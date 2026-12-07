@@ -1,4 +1,4 @@
-import { WORKSPACE_LAYOUTS, type WorkspaceLayout } from "../lib/appearance";
+import { getWorkspaceLayoutMeta, WORKSPACE_LAYOUTS, type WorkspaceLayout } from "../lib/appearance";
 
 interface WorkspaceLayoutBarProps {
   layout: WorkspaceLayout;
@@ -17,6 +17,8 @@ export function WorkspaceLayoutBar({
   onToggleSidebar,
   onToggleInspector,
 }: WorkspaceLayoutBarProps) {
+  const layoutMeta = getWorkspaceLayoutMeta(layout);
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div
@@ -49,7 +51,7 @@ export function WorkspaceLayoutBar({
         })}
       </div>
 
-      {(layout === "atelier-3pane" || layout === "split-tabs") && (
+      {layoutMeta.supportsSidebar && (
         <button
           type="button"
           aria-pressed={!sidebarCollapsed}
@@ -66,13 +68,13 @@ export function WorkspaceLayoutBar({
         </button>
       )}
 
-      {layout === "atelier-3pane" && (
+      {layoutMeta.supportsInspector && (
         <button
           type="button"
           aria-pressed={inspectorOpen}
           aria-label={inspectorOpen ? "Hide inspector" : "Show inspector"}
           onClick={onToggleInspector}
-          className="hidden md:inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-medium hover:opacity-80"
+          className="hidden lg:inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-medium hover:opacity-80"
           style={{
             borderColor: "var(--ollin-border)",
             backgroundColor: "var(--ollin-surface)",

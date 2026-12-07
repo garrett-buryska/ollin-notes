@@ -1,14 +1,18 @@
 import { useMemo } from "react";
 import type { Note, NoteKind, NoteSpace, NoteVisibility, Notebook } from "./NotesView";
 
-interface NoteInspectorPaneProps {
-  note: Note | null;
+export interface NoteInspectorDraft {
   body: string;
   kind: NoteKind;
   space: NoteSpace;
   parentNotebookId: string;
   visibility: NoteVisibility;
   tags: string[];
+}
+
+interface NoteInspectorPaneProps {
+  note: Note | null;
+  draft: NoteInspectorDraft;
   notebooks: Notebook[];
 }
 
@@ -36,14 +40,10 @@ function countWords(text: string): number {
 
 export function NoteInspectorPane({
   note,
-  body,
-  kind,
-  space,
-  parentNotebookId,
-  visibility,
-  tags,
+  draft,
   notebooks,
 }: NoteInspectorPaneProps) {
+  const { body, kind, space, parentNotebookId, visibility, tags } = draft;
   const headings = useMemo(() => extractHeadings(body), [body]);
   const words = useMemo(() => countWords(body), [body]);
   const readMinutes = Math.max(1, Math.ceil(words / 200));
