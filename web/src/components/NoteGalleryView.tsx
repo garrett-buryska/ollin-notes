@@ -17,6 +17,24 @@ function stripMarkdown(md: string): string {
     .trim();
 }
 
+function summarizeNoteBody(note: Note): string {
+  if (note.kind === "canvas") {
+    if (note.body.trim().startsWith("{")) {
+      try {
+        const parsed = JSON.parse(note.body) as { elements?: Array<{ isDeleted?: boolean }> };
+        if (Array.isArray(parsed.elements)) {
+          const count = parsed.elements.filter((el) => !el.isDeleted).length;
+          return count === 1 ? "Spatial canvas · 1 element" : `Spatial canvas · ${count} elements`;
+        }
+      } catch {
+        // Fallback label
+      }
+    }
+    return "Spatial canvas";
+  }
+  return stripMarkdown(note.body).slice(0, 140) || "Empty note";
+}
+
 export function NoteGalleryView({
   notes,
   notebooks,
@@ -51,7 +69,7 @@ export function NoteGalleryView({
       className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
     >
       {notes.map((note) => {
-        const excerpt = stripMarkdown(note.body).slice(0, 140) || "Empty note";
+        const excerpt = summarizeNoteBody(note);
         const notebookName = notebooks.find((nb) => nb.id === note.parent_notebook_id)?.name;
         const isSelected = note.id === selectedId;
 

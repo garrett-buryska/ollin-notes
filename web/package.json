@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
     "@tiptap/extension-code-block-lowlight": "^3.35.1",
     "@tiptap/extension-table": "^3.35.1",
     "@tiptap/extension-task-item": "^3.35.1",

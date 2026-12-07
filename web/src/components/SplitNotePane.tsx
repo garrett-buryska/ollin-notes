@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { DEFAULT_APPEARANCE, type AppearanceProfile } from "../lib/appearance";
+import { CanvasEditor } from "./CanvasEditor";
 import { NoteEditor } from "./NoteEditor";
 import type { Note } from "./NotesView";
 
@@ -6,6 +8,7 @@ interface SplitNotePaneProps {
   note: Note;
   allNotes: Note[];
   currentMemberId?: string;
+  appearance?: AppearanceProfile;
   onChangeSplitNote: (noteId: string) => void;
   onCloseSplit: () => void;
   onNoteUpdated: (note: Note) => void;
@@ -15,6 +18,7 @@ export function SplitNotePane({
   note,
   allNotes,
   currentMemberId,
+  appearance = DEFAULT_APPEARANCE,
   onChangeSplitNote,
   onCloseSplit,
   onNoteUpdated,
@@ -124,7 +128,19 @@ export function SplitNotePane({
         className="w-full rounded-lg border px-3 py-2 text-base font-medium focus:outline-none"
       />
 
-      <NoteEditor value={body} onChange={setBody} readOnly={!canEdit} noteId={note?.id} />
+      {note.kind === "canvas" ? (
+        <CanvasEditor
+          value={body}
+          onChange={setBody}
+          readOnly={!canEdit}
+          noteId={note.id}
+          appearance={appearance}
+          availableNotes={allNotes}
+          onOpenNote={onChangeSplitNote}
+        />
+      ) : (
+        <NoteEditor value={body} onChange={setBody} readOnly={!canEdit} noteId={note?.id} />
+      )}
 
       {error && (
         <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">

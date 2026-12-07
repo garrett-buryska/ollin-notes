@@ -16,6 +16,7 @@ import { VersionHistoryDrawer } from "./VersionHistoryDrawer";
 import { TemplateGalleryModal } from "./TemplateGalleryModal";
 import { TrashModal } from "./TrashModal";
 import { NoteEditor } from "./NoteEditor";
+import { CanvasEditor } from "./CanvasEditor";
 import { NoteGalleryView } from "./NoteGalleryView";
 import { NoteInspectorPane } from "./NoteInspectorPane";
 import { NotesSidebar } from "./NotesSidebar";
@@ -1206,13 +1207,15 @@ export function NotesView({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setRawMode((prev) => !prev)}
-              className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
-            >
-              {rawMode ? "Rich Text" : "Raw Markdown"}
-            </button>
+            {kind !== "canvas" && (
+              <button
+                type="button"
+                onClick={() => setRawMode((prev) => !prev)}
+                className="rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-100"
+              >
+                {rawMode ? "Rich Text" : "Raw Markdown"}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1342,7 +1345,22 @@ export function NotesView({
             )}
           </div>
 
-          {rawMode ? (
+          {kind === "canvas" ? (
+            <CanvasEditor
+              value={body}
+              onChange={setBody}
+              readOnly={!canEdit}
+              noteId={selectedNote?.id}
+              appearance={activeAppearance}
+              availableNotes={notes}
+              onOpenNote={(targetId) => {
+                const target = notes.find((n) => n.id === targetId);
+                if (target) {
+                  selectNote(target);
+                }
+              }}
+            />
+          ) : rawMode ? (
             <textarea
               aria-label="Raw Markdown"
               value={body}
@@ -1442,6 +1460,7 @@ export function NotesView({
             note={splitNote}
             allNotes={notes}
             currentMemberId={currentMemberId}
+            appearance={activeAppearance}
             onChangeSplitNote={(id) => updateLayoutState({ split_note_id: id })}
             onCloseSplit={() => updateLayoutState({ split_note_id: "" })}
             onNoteUpdated={(updated) =>
