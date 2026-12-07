@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/garrett-buryska/ollin-notes/internal/auth"
 	"github.com/garrett-buryska/ollin-notes/internal/httpx"
@@ -247,15 +246,9 @@ func hasPathTraversal(p string) bool {
 	return false
 }
 
-func normalizeObsidianWikiLinks(body string) string {
-	// Normalize [[folder/Note.md|Alias]] -> [[Note|Alias]] and [[Note.md]] -> [[Note]]
-	// without touching ![[...]] embeds.
-	return obsidianWikiLinkNormalize(body)
-}
-
 var wikiLinkStripRe = regexp.MustCompile(`(!?)\[\[([^\[\]\n]+?)\]\]`)
 
-func obsidianWikiLinkNormalize(body string) string {
+func normalizeObsidianWikiLinks(body string) string {
 	return wikiLinkStripRe.ReplaceAllStringFunc(body, func(match string) string {
 		if strings.HasPrefix(match, "!") {
 			return match
@@ -413,7 +406,7 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) importSingleMarkdown(ctx context.Context, member auth.Member, space notes.Space, parentNotebookID, filename, raw string) (notes.Note, error) {
+func prepareImportedMarkdown(filename, raw string) (string, string, []string) {
 	fm, body := parseFrontmatter(raw)
 	title := fm.Title
 	if title == "" {
@@ -421,9 +414,13 @@ func (h *Handler) importSingleMarkdown(ctx context.Context, member auth.Member, 
 	}
 	body = appendPropertiesBlock(fm.Properties, body)
 	body = normalizeObsidianWikiLinks(body)
-
 	inlineTags := notes.ExtractInlineTags(body)
 	tags := notes.NormalizeTags(append(fm.Tags, inlineTags...))
+	return title, body, tags
+}
+
+func (h *Handler) importSingleMarkdown(ctx context.Context, member auth.Member, space notes.Space, parentNotebookID, filename, raw string) (notes.Note, error) {
+	title, body, tags := prepareImportedMarkdown(filename, raw)
 
 	note, err := h.createNoteRecord(ctx, member, space, parentNotebookID, title, body, tags)
 	if err != nil {
@@ -537,15 +534,7 @@ func (h *Handler) importZipArchive(ctx context.Context, member auth.Member, spac
 			return nil, nil, 0, http.StatusInternalServerError, "failed to create notebook"
 		}
 
-		fm, body := parseFrontmatter(entry.content)
-		title := fm.Title
-		if title == "" {
-			title = titleFromFilename(entry.zipPath)
-		}
-		body = appendPropertiesBlock(fm.Properties, body)
-		body = normalizeObsidianWikiLinks(body)
-		inlineTags := notes.ExtractInlineTags(body)
-		tags := notes.NormalizeTags(append(fm.Tags, inlineTags...))
+		title, body, tags := prepareImportedMarkdown(entry.zipPath, entry.content)
 
 		note, err := h.createNoteRecord(ctx, member, space, targetNBID, title, body, tags)
 		if err != nil {
@@ -701,12 +690,47 @@ func (h *Handler) fetchNoteAttachments(ctx context.Context, noteID string) ([]st
 	return out, rows.Err()
 }
 
-func rewriteBodyForZip(body string, atts []storedAttachment, relPrefix string) string {
-	out := body
+func uniqueZipAttachmentPath(attDir, filename string, used map[string]int) string {
+	candidate := path.Join(attDir, filename)
+	if _, exists := used[candidate]; !exists {
+		used[candidate] = 1
+		return candidate
+	}
+	ext := path.Ext(filename)
+	stem := strings.TrimSuffix(filename, ext)
+	for i := 2; ; i++ {
+		next := path.Join(attDir, fmt.Sprintf("%s-%d%s", stem, i, ext))
+		if _, exists := used[next]; !exists {
+			used[next] = 1
+			return next
+		}
+	}
+}
+
+func (h *Handler) writeZipAttachments(zw *zip.Writer, atts []storedAttachment, zipAttDir, mdRelDir string, used map[string]int) (map[string]string, error) {
+	relByID := make(map[string]string, len(atts))
 	for _, a := range atts {
-		apiURL := "/api/attachments/" + a.ID
-		relPath := path.Join(relPrefix, a.Filename)
-		out = strings.ReplaceAll(out, apiURL, relPath)
+		raw, err := os.ReadFile(h.diskPath(a.StorageKey))
+		if err != nil {
+			continue
+		}
+		zipPath := uniqueZipAttachmentPath(zipAttDir, a.Filename, used)
+		aw, err := zw.Create(zipPath)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := aw.Write(raw); err != nil {
+			return nil, err
+		}
+		relByID[a.ID] = path.Join(mdRelDir, path.Base(zipPath))
+	}
+	return relByID, nil
+}
+
+func rewriteBodyWithRelMap(body string, relByID map[string]string) string {
+	out := body
+	for attID, relPath := range relByID {
+		out = strings.ReplaceAll(out, "/api/attachments/"+attID, relPath)
 	}
 	return out
 }
@@ -714,7 +738,7 @@ func rewriteBodyForZip(body string, atts []storedAttachment, relPrefix string) s
 func (h *Handler) rewriteBodyForHTML(body string, atts []storedAttachment) string {
 	out := body
 	for _, a := range atts {
-		if !strings.HasPrefix(strings.ToLower(a.MimeType), "image/") || a.ByteSize > 5<<20 {
+		if a.ByteSize > 5<<20 {
 			continue
 		}
 		raw, err := os.ReadFile(h.diskPath(a.StorageKey))
@@ -774,7 +798,13 @@ func (h *Handler) ExportNote(w http.ResponseWriter, r *http.Request) {
 	case "zip":
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
-		rewrittenBody := rewriteBodyForZip(note.Body, atts, "attachments")
+		used := make(map[string]int)
+		relByID, err := h.writeZipAttachments(zw, atts, "attachments", "attachments", used)
+		if err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to add attachment to zip")
+			return
+		}
+		rewrittenBody := rewriteBodyWithRelMap(note.Body, relByID)
 		mdContent := formatMarkdownExport(note, rewrittenBody)
 
 		mw, err := zw.Create(slug + ".md")
@@ -785,22 +815,6 @@ func (h *Handler) ExportNote(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.WriteString(mw, mdContent); err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, "failed to write zip")
 			return
-		}
-
-		for _, a := range atts {
-			raw, err := os.ReadFile(h.diskPath(a.StorageKey))
-			if err != nil {
-				continue
-			}
-			aw, err := zw.Create(path.Join("attachments", a.Filename))
-			if err != nil {
-				httpx.WriteError(w, http.StatusInternalServerError, "failed to add attachment to zip")
-				return
-			}
-			if _, err := aw.Write(raw); err != nil {
-				httpx.WriteError(w, http.StatusInternalServerError, "failed to write attachment to zip")
-				return
-			}
 		}
 
 		if err := zw.Close(); err != nil {
@@ -969,7 +983,12 @@ func (h *Handler) ExportNotebook(w http.ResponseWriter, r *http.Request) {
 			nbDir = rootSlug
 		}
 		atts, _ := h.fetchNoteAttachments(r.Context(), n.ID)
-		rewritten := rewriteBodyForZip(n.Body, atts, "attachments")
+		relByID, err := h.writeZipAttachments(zw, atts, path.Join(nbDir, "attachments"), "attachments", usedFiles)
+		if err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, "failed to write attachment to zip")
+			return
+		}
+		rewritten := rewriteBodyWithRelMap(n.Body, relByID)
 		mdContent := formatMarkdownExport(n, rewritten)
 
 		noteSlug := sanitizeSlug(n.Title)
@@ -988,27 +1007,6 @@ func (h *Handler) ExportNotebook(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusInternalServerError, "failed to write zip")
 			return
 		}
-
-		for _, a := range atts {
-			raw, err := os.ReadFile(h.diskPath(a.StorageKey))
-			if err != nil {
-				continue
-			}
-			attZipPath := path.Join(nbDir, "attachments", a.Filename)
-			if _, exists := usedFiles[attZipPath]; exists {
-				continue
-			}
-			usedFiles[attZipPath] = 1
-			aw, err := zw.Create(attZipPath)
-			if err != nil {
-				httpx.WriteError(w, http.StatusInternalServerError, "failed to write attachment to zip")
-				return
-			}
-			if _, err := aw.Write(raw); err != nil {
-				httpx.WriteError(w, http.StatusInternalServerError, "failed to write attachment to zip")
-				return
-			}
-		}
 	}
 
 	// Ensure even an empty notebook produces a valid zip with a directory entry.
@@ -1025,6 +1023,3 @@ func (h *Handler) ExportNotebook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(buf.Bytes())
 }
-
-// Unused time import guard if needed
-var _ = time.RFC3339

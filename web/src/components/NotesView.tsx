@@ -1057,9 +1057,18 @@ export function NotesView({
       : "grid gap-6 items-start";
   }
 
+  function handleExportActiveNote(format: "md" | "zip" | "html") {
+    if (!selectedId) return;
+    setExportMenuOpen(false);
+    void triggerExportDownload(
+      exportNoteUrl(selectedId, format),
+      `${title || "note"}.${format}`,
+    ).catch((err) => setError(err instanceof Error ? err.message : "Export failed"));
+  }
+
   return (
     <section className="space-y-4" data-active-layout={workspaceLayout}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="ollin-no-print flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -1349,7 +1358,7 @@ export function NotesView({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="ollin-no-print flex flex-wrap items-center gap-2 text-xs">
             <select
               aria-label="Note kind"
               value={kind}
@@ -1418,51 +1427,16 @@ export function NotesView({
                   </button>
                   {exportMenuOpen && (
                     <div className="absolute right-0 z-20 mt-1 w-36 rounded-lg border border-stone-200 bg-white py-1 shadow-lg">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          void triggerExportDownload(
-                            exportNoteUrl(selectedId, "md"),
-                            `${title || "note"}.md`,
-                          ).catch((err) =>
-                            setError(err instanceof Error ? err.message : "Export failed"),
-                          );
-                        }}
-                        className="block w-full px-3 py-1.5 text-left text-xs text-stone-700 hover:bg-stone-100"
-                      >
-                        Export .md
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          void triggerExportDownload(
-                            exportNoteUrl(selectedId, "zip"),
-                            `${title || "note"}.zip`,
-                          ).catch((err) =>
-                            setError(err instanceof Error ? err.message : "Export failed"),
-                          );
-                        }}
-                        className="block w-full px-3 py-1.5 text-left text-xs text-stone-700 hover:bg-stone-100"
-                      >
-                        Export .zip
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          void triggerExportDownload(
-                            exportNoteUrl(selectedId, "html"),
-                            `${title || "note"}.html`,
-                          ).catch((err) =>
-                            setError(err instanceof Error ? err.message : "Export failed"),
-                          );
-                        }}
-                        className="block w-full px-3 py-1.5 text-left text-xs text-stone-700 hover:bg-stone-100"
-                      >
-                        Export .html
-                      </button>
+                      {(["md", "zip", "html"] as const).map((fmt) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          onClick={() => handleExportActiveNote(fmt)}
+                          className="block w-full px-3 py-1.5 text-left text-xs text-stone-700 hover:bg-stone-100"
+                        >
+                          Export .{fmt}
+                        </button>
+                      ))}
                       <button
                         type="button"
                         onClick={() => {

@@ -15,8 +15,6 @@ import (
 type Frontmatter struct {
 	Title      string
 	Tags       []string
-	Space      string
-	Visibility string
 	Properties []FrontmatterProp
 }
 
@@ -126,12 +124,8 @@ func parseFrontmatter(raw string) (Frontmatter, string) {
 			fm.Title = unquoteYAML(val)
 		case "tags", "tag":
 			fm.Tags = append(fm.Tags, parseTagListInline(val)...)
-		case "space":
-			fm.Space = strings.ToLower(unquoteYAML(val))
-		case "visibility":
-			fm.Visibility = strings.ToLower(unquoteYAML(val))
-		case "created_at", "updated_at":
-			// Internal Ollin export timestamps; skip adding as extra property.
+		case "space", "visibility", "created_at", "updated_at":
+			// Internal Ollin export metadata; skip adding as extra property.
 		default:
 			cleanVal := unquoteYAML(val)
 			if strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") {
@@ -250,7 +244,24 @@ var (
 )
 
 func renderInlineHTML(text string) string {
-	escaped := html.EscapeString(text)
+	// Extract markdown links before escaping/emphasis so URLs containing * or _ are preserved.
+	var linkPlaceholders []string
+	withPlaceholders := htmlLinkRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := htmlLinkRe.FindStringSubmatch(m)
+		if len(sub) != 3 {
+			return m
+		}
+		label := html.EscapeString(sub[1])
+		href := strings.TrimSpace(sub[2])
+		if strings.HasPrefix(strings.ToLower(href), "javascript:") || strings.HasPrefix(strings.ToLower(href), "vbscript:") {
+			return label
+		}
+		token := fmt.Sprintf("\x00LINK%d\x00", len(linkPlaceholders))
+		linkPlaceholders = append(linkPlaceholders, `<a href="`+html.EscapeString(href)+`">`+label+`</a>`)
+		return token
+	})
+
+	escaped := html.EscapeString(withPlaceholders)
 	escaped = htmlInlineCodeRe.ReplaceAllString(escaped, "<code>$1</code>")
 	escaped = htmlBoldRe.ReplaceAllString(escaped, "<strong>$1</strong>")
 	escaped = htmlItalicRe.ReplaceAllString(escaped, "<em>$1</em>")
@@ -262,17 +273,9 @@ func renderInlineHTML(text string) string {
 		}
 		return `<span class="wiki-link">[[` + label + `]]</span>`
 	})
-	escaped = htmlLinkRe.ReplaceAllStringFunc(escaped, func(m string) string {
-		sub := htmlLinkRe.FindStringSubmatch(m)
-		if len(sub) != 3 {
-			return m
-		}
-		href := sub[2]
-		if strings.HasPrefix(href, "javascript:") || strings.HasPrefix(href, "vbscript:") {
-			return sub[1]
-		}
-		return `<a href="` + href + `">` + sub[1] + `</a>`
-	})
+	for i, rendered := range linkPlaceholders {
+		escaped = strings.ReplaceAll(escaped, fmt.Sprintf("\x00LINK%d\x00", i), rendered)
+	}
 	return escaped
 }
 
@@ -428,7 +431,7 @@ func renderStandaloneHTML(docTitle string, items []htmlNoteItem) string {
 :root { color-scheme: light; }
 body { font-family: Georgia, "Times New Roman", serif; line-height: 1.65; max-width: 760px; margin: 3rem auto; padding: 0 1.5rem; color: #1c1917; background: #fafaf9; }
 h1, h2, h3 { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0c0a09; margin-top: 1.6em; }
-.note-card { background: #ffffff; border: 1px solid #e7e5e4; border-radius: 10px; padding: 2rem; margin-bottom: 2rem; }
+.note-article { background: #ffffff; border: 1px solid #e7e5e4; border-radius: 10px; padding: 2rem; margin-bottom: 2rem; }
 .tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0 1.25rem; }
 .tag { font-family: monospace; font-size: 0.8rem; background: #f5f5f4; border: 1px solid #d6d3d1; border-radius: 999px; padding: 0.15rem 0.6rem; color: #44403c; }
 .wiki-link { color: #9a3412; font-weight: 500; }
@@ -438,7 +441,7 @@ blockquote { border-left: 3px solid #d6d3d1; margin: 1rem 0; padding: 0.25rem 1r
 figure { margin: 1.25rem 0; }
 img, video { max-width: 100%; border-radius: 8px; }
 ul.task-list { list-style: none; padding-left: 0.5rem; }
-@media print { body { background: #ffffff; margin: 0; } .note-card { border: none; padding: 0; page-break-after: always; } }
+@media print { body { background: #ffffff; margin: 0; } .note-article { border: none; padding: 0; page-break-after: always; } }
 </style>
 </head>
 <body>
@@ -452,7 +455,7 @@ ul.task-list { list-style: none; padding-left: 0.5rem; }
 	}
 
 	for i, item := range items {
-		sb.WriteString(fmt.Sprintf(`<article class="note-card" id="note-%d">`+"\n", i+1))
+		sb.WriteString(fmt.Sprintf(`<article class="note-article" id="note-%d">`+"\n", i+1))
 		sb.WriteString("<h1>" + html.EscapeString(item.Title) + "</h1>\n")
 		if len(item.Tags) > 0 {
 			sb.WriteString(`<div class="tags">`)

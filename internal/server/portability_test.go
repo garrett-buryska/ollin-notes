@@ -334,6 +334,29 @@ func TestPortabilityPermissionsAndValidation(t *testing.T) {
 		}
 	}
 
+	// Alice imports a private vault with a notebook, then Bob cannot export it or import into it.
+	nbZip := buildTestZip(t, map[string][]byte{
+		"PrivateNB/Page.md": []byte("# Page\nBody"),
+	})
+	nbImpRec := postImportMultipart(t, h, alice, map[string]string{"space": "private"}, "nb.zip", nbZip)
+	if nbImpRec.Code != http.StatusCreated {
+		t.Fatalf("alice import nb: expected 201, got %d", nbImpRec.Code)
+	}
+	var nbImp importResponse
+	_ = json.Unmarshal(nbImpRec.Body.Bytes(), &nbImp)
+	privateNBID := nbImp.Notebooks[0].ID
+
+	for _, format := range []string{"zip", "html"} {
+		nbExpRec := doReq(t, h, http.MethodGet, "/api/notebooks/"+privateNBID+"/export?format="+format, bob, "")
+		if nbExpRec.Code != http.StatusNotFound {
+			t.Fatalf("bob export private notebook (%s): expected 404, got %d", format, nbExpRec.Code)
+		}
+	}
+	bobIntoAliceNB := postImportMultipart(t, h, bob, map[string]string{"space": "private", "parent_notebook_id": privateNBID}, "x.md", []byte("# X"))
+	if bobIntoAliceNB.Code != http.StatusNotFound {
+		t.Fatalf("bob import into alice private notebook: expected 404, got %d", bobIntoAliceNB.Code)
+	}
+
 	// Reject unsupported file extension.
 	badExtRec := postImportMultipart(t, h, alice, map[string]string{"space": "private"}, "notes.txt", []byte("hello"))
 	if badExtRec.Code != http.StatusBadRequest {

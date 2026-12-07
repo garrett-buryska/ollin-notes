@@ -132,6 +132,13 @@ describe("Markdown / Obsidian .zip Import & .md / .html / Print-PDF Export", () 
           headers: { "Content-Disposition": 'attachment; filename="Field Notes.md"' },
         }),
       )
+      // GET /api/notes/note-exp-1/export?format=zip
+      .mockResolvedValueOnce(
+        new Response("PK\x03\x04", {
+          status: 200,
+          headers: { "Content-Disposition": 'attachment; filename="Field Notes.zip"' },
+        }),
+      )
       // GET /api/notes/note-exp-1/export?format=html
       .mockResolvedValueOnce(
         new Response("<!DOCTYPE html><html></html>", {
@@ -158,11 +165,19 @@ describe("Markdown / Obsidian .zip Import & .md / .html / Print-PDF Export", () 
     });
 
     await user.click(screen.getByRole("button", { name: "Export note" }));
+    await user.click(screen.getByRole("button", { name: "Export .zip" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith("/api/notes/note-exp-1/export?format=zip");
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+    });
+
+    await user.click(screen.getByRole("button", { name: "Export note" }));
     await user.click(screen.getByRole("button", { name: "Export .html" }));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith("/api/notes/note-exp-1/export?format=html");
-      expect(clickSpy).toHaveBeenCalledTimes(2);
+      expect(clickSpy).toHaveBeenCalledTimes(3);
     });
 
     await user.click(screen.getByRole("button", { name: "Export note" }));
@@ -210,6 +225,13 @@ describe("Markdown / Obsidian .zip Import & .md / .html / Print-PDF Export", () 
           status: 200,
           headers: { "Content-Disposition": 'attachment; filename="Research.zip"' },
         }),
+      )
+      // GET /api/notebooks/nb-1/export?format=html
+      .mockResolvedValueOnce(
+        new Response("<!DOCTYPE html><html></html>", {
+          status: 200,
+          headers: { "Content-Disposition": 'attachment; filename="Research.html"' },
+        }),
       );
 
     vi.stubGlobal("fetch", fetchMock);
@@ -227,6 +249,14 @@ describe("Markdown / Obsidian .zip Import & .md / .html / Print-PDF Export", () 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith("/api/notebooks/nb-1/export?format=zip");
       expect(clickSpy).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole("button", { name: "Export notebook Research" }));
+    await user.click(screen.getByRole("button", { name: "Export .html" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith("/api/notebooks/nb-1/export?format=html");
+      expect(clickSpy).toHaveBeenCalledTimes(2);
     });
   });
 });
