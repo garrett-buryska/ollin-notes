@@ -66,13 +66,13 @@ func setupTestEnv(t *testing.T) (*pgxpool.Pool, http.Handler) {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatalf("migrate test db: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE TABLE notes, notebooks, appearance_profiles RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE TABLE note_attachments, notes, notebooks, appearance_profiles RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate tables: %v", err)
 	}
 
 	fc := newFakeCore(t, "test-app-token")
 	coreClient := core.NewClient(fc.server.URL, "test-app-token")
-	handler := server.New(pool, coreClient)
+	handler := server.New(pool, coreClient, t.TempDir())
 	return pool, handler
 }
 
@@ -560,7 +560,7 @@ func TestManifestAndIcon(t *testing.T) {
 		t.Fatalf("manifest.Icon = %q, want /icon.svg", manifest.Icon)
 	}
 
-	h := server.New(nil, nil)
+	h := server.New(nil, nil, t.TempDir())
 	rec := doReq(t, h, http.MethodGet, manifest.Icon, nil, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET %s status = %d, want 200", manifest.Icon, rec.Code)

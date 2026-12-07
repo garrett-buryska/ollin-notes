@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/garrett-buryska/ollin-notes/internal/appearance"
+	"github.com/garrett-buryska/ollin-notes/internal/attachments"
 	"github.com/garrett-buryska/ollin-notes/internal/auth"
 	"github.com/garrett-buryska/ollin-notes/internal/core"
 	"github.com/garrett-buryska/ollin-notes/internal/httpx"
@@ -16,10 +17,11 @@ import (
 )
 
 // New builds the HTTP handler for ollin-notes.
-func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
+func New(pool *pgxpool.Pool, coreClient *core.Client, dataDir string) http.Handler {
 	mux := http.NewServeMux()
 	notesHandler := notes.NewHandler(pool, coreClient)
 	appearanceHandler := appearance.NewHandler(pool)
+	attachmentsHandler := attachments.NewHandler(pool, dataDir)
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if pool != nil {
@@ -77,6 +79,11 @@ func New(pool *pgxpool.Pool, coreClient *core.Client) http.Handler {
 	mux.HandleFunc("GET /api/appearance", appearanceHandler.Get)
 	mux.HandleFunc("PUT /api/appearance", appearanceHandler.Update)
 	mux.HandleFunc("PATCH /api/appearance", appearanceHandler.Update)
+
+	// Attachments API
+	mux.HandleFunc("POST /api/attachments", attachmentsHandler.Upload)
+	mux.HandleFunc("GET /api/attachments/{id}", attachmentsHandler.Download)
+	mux.HandleFunc("DELETE /api/attachments/{id}", attachmentsHandler.Delete)
 
 	// Embedded SPA static files.
 	distFS, err := fs.Sub(web.DistFS, "dist")

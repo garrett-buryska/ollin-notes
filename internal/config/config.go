@@ -12,6 +12,7 @@ type Config struct {
 	DatabaseURL   string
 	OllinCoreURL  string
 	OllinAppToken string
+	DataDir       string
 }
 
 // Load reads configuration from environment variables.
@@ -26,10 +27,16 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
 
+	dataDir := strings.TrimSpace(os.Getenv("OLLIN_NOTES_DATA_DIR"))
+	if dataDir == "" {
+		dataDir = "./data"
+	}
+
 	return Config{
 		Addr:          addr,
 		DatabaseURL:   dbURL,
 		OllinCoreURL:  strings.TrimRight(strings.TrimSpace(os.Getenv("OLLIN_CORE_URL")), "/"),
 		OllinAppToken: strings.TrimSpace(os.Getenv("OLLIN_APP_TOKEN")),
+		DataDir:       dataDir,
 	}, nil
 }

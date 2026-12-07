@@ -195,9 +195,15 @@ function detectSlashMatch(editor: Editor): SlashMatch | null {
 
 interface SlashCommandMenuProps {
   editor: Editor;
+  onPickAttachment?: () => void;
+  onStartVoiceMemo?: () => void;
 }
 
-export function SlashCommandMenu({ editor }: SlashCommandMenuProps) {
+export function SlashCommandMenu({
+  editor,
+  onPickAttachment,
+  onStartVoiceMemo,
+}: SlashCommandMenuProps) {
   const [match, setMatch] = useState<SlashMatch | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [dismissedAtPos, setDismissedAtPos] = useState<number | null>(null);
@@ -227,16 +233,41 @@ export function SlashCommandMenu({ editor }: SlashCommandMenuProps) {
   }, [editor, dismissedAtPos]);
 
   const filtered = useMemo(() => {
+    const allCommands: SlashCommandItem[] = [...SLASH_COMMANDS];
+    if (onPickAttachment) {
+      allCommands.push({
+        id: "media-attachment",
+        label: "Media Attachment (Image / PDF / Video)",
+        description: "Upload an image, PDF, or video from disk",
+        keywords: ["image", "pdf", "video", "file", "upload", "attachment", "media"],
+        action: (ed, range) => {
+          ed.chain().focus().deleteRange(range).run();
+          onPickAttachment();
+        },
+      });
+    }
+    if (onStartVoiceMemo) {
+      allCommands.push({
+        id: "voice-memo",
+        label: "Voice Memo",
+        description: "Record and embed an audio voice memo",
+        keywords: ["audio", "voice", "memo", "record", "mic"],
+        action: (ed, range) => {
+          ed.chain().focus().deleteRange(range).run();
+          onStartVoiceMemo();
+        },
+      });
+    }
     if (!match) return [];
     const q = match.query.trim().toLowerCase();
-    if (!q) return SLASH_COMMANDS;
-    return SLASH_COMMANDS.filter(
+    if (!q) return allCommands;
+    return allCommands.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
         item.keywords.some((kw) => kw.includes(q)),
     );
-  }, [match]);
+  }, [match, onPickAttachment, onStartVoiceMemo]);
 
   useEffect(() => {
     if (!match) return;

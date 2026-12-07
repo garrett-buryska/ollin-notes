@@ -5,11 +5,17 @@ import TaskItem from "@tiptap/extension-task-item";
 import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "tiptap-markdown";
 import "katex/dist/katex.min.css";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  attachmentUrl,
+  classifyMimeType,
+  uploadAttachment,
+} from "../lib/attachments";
 import { BookmarkExtension } from "./editor/BookmarkExtension";
 import { CalloutExtension } from "./editor/CalloutExtension";
 import { CodeBlockExtension } from "./editor/CodeBlockExtension";
 import { BlockMathExtension, InlineMathExtension } from "./editor/MathExtensions";
+import { MediaExtension } from "./editor/MediaExtension";
 import { MermaidExtension } from "./editor/MermaidExtension";
 import { TableOfContentsExtension } from "./editor/TableOfContentsExtension";
 import { ToggleExtension } from "./editor/ToggleExtension";
@@ -20,6 +26,7 @@ interface NoteEditorProps {
   value: string;
   onChange: (markdown: string) => void;
   readOnly?: boolean;
+  noteId?: string;
 }
 
 interface MarkdownStorage {
@@ -33,9 +40,22 @@ function getEditorMarkdown(editor: Editor): string {
   return storage.markdown?.getMarkdown() ?? "";
 }
 
-export function NoteEditor({ value, onChange, readOnly = false }: NoteEditorProps) {
+export function NoteEditor({
+  value,
+  onChange,
+  readOnly = false,
+  noteId,
+}: NoteEditorProps) {
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
   const editor = useEditor({
     editable: !readOnly,
@@ -56,6 +76,7 @@ export function NoteEditor({ value, onChange, readOnly = false }: NoteEditorProp
       TableOfContentsExtension,
       InlineMathExtension,
       BlockMathExtension,
+      MediaExtension,
       MermaidExtension,
       Markdown.configure({
         html: false,
@@ -83,6 +104,123 @@ export function NoteEditor({ value, onChange, readOnly = false }: NoteEditorProp
       editor.commands.setContent(value, { emitUpdate: false });
     }
   }, [editor, value]);
+
+  useEffect(() => {
+    return () => {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  async function uploadAndInsertFiles(files: FileList | File[]) {
+    if (!editor || !noteId || readOnly) return;
+    const list = Array.from(files);
+    if (list.length === 0) return;
+
+    setUploading(true);
+    setMediaError(null);
+    try {
+      for (const file of list) {
+        const att = await uploadAttachment(noteId, file, file.name);
+        const kind = classifyMimeType(att.mime_type, att.filename);
+        editor
+          .chain()
+          .focus()
+          .insertMediaAttachment({
+            kind,
+            url: attachmentUrl(att.id),
+            filename: att.filename,
+            mimeType: att.mime_type,
+          })
+          .run();
+      }
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function startVoiceMemo() {
+    if (!editor || !noteId || readOnly || recording) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setMediaError("Voice Memo recording is not supported in this browser");
+      return;
+    }
+
+    setMediaError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      chunksRef.current = [];
+
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data && event.data.size > 0) {
+          chunksRef.current.push(event.data);
+        }
+      };
+      recorder.onstop = () => {
+        const mimeType = recorder.mimeType || "audio/webm";
+        const ext = mimeType.includes("ogg") ? "ogg" : "webm";
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        chunksRef.current = [];
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        recorderRef.current = null;
+        setRecording(false);
+
+        if (blob.size === 0 || !editor || !noteId) return;
+        setUploading(true);
+        void uploadAttachment(noteId, blob, `voice-memo.${ext}`)
+          .then((att) => {
+            editor
+              .chain()
+              .focus()
+              .insertMediaAttachment({
+                kind: "audio",
+                url: attachmentUrl(att.id),
+                filename: att.filename,
+                mimeType: att.mime_type,
+              })
+              .run();
+          })
+          .catch((err) => {
+            setMediaError(err instanceof Error ? err.message : "Voice Memo upload failed");
+          })
+          .finally(() => {
+            setUploading(false);
+          });
+      };
+
+      recorder.start();
+      setRecording(true);
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : "Microphone access denied");
+    }
+  }
+
+  function stopVoiceMemo() {
+    if (!recorderRef.current || !recording) return;
+    recorderRef.current.stop();
+  }
+
+  function cancelVoiceMemo() {
+    if (recorderRef.current && recording) {
+      recorderRef.current.ondataavailable = null;
+      recorderRef.current.onstop = null;
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // ignore stop errors when cancelling
+      }
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    recorderRef.current = null;
+    chunksRef.current = [];
+    setRecording(false);
+  }
 
   if (!editor) {
     return (
@@ -211,6 +349,74 @@ export function NoteEditor({ value, onChange, readOnly = false }: NoteEditorProp
         >
           Link
         </button>
+
+        {noteId && (
+          <>
+            <span className="mx-1 h-4 w-px bg-stone-300" aria-hidden="true" />
+            <input
+              ref={fileInputRef}
+              type="file"
+              aria-label="Upload attachment"
+              accept="image/*,application/pdf,video/*,audio/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) {
+                  void uploadAndInsertFiles(e.target.files);
+                }
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              aria-label="Attach media"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className={`${btnBase} ${btnInactive} disabled:opacity-50`}
+            >
+              {uploading ? "Uploading…" : "Attach"}
+            </button>
+            {recording ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Stop & Save"
+                  onClick={stopVoiceMemo}
+                  className="rounded border border-red-700 bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700"
+                >
+                  Stop &amp; Save
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cancel Voice Memo"
+                  onClick={cancelVoiceMemo}
+                  className={`${btnBase} ${btnInactive}`}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                aria-label="Voice Memo"
+                disabled={uploading}
+                onClick={() => void startVoiceMemo()}
+                className={`${btnBase} ${btnInactive} disabled:opacity-50`}
+              >
+                Voice Memo
+              </button>
+            )}
+          </>
+        )}
+        </div>
+      )}
+
+      {mediaError && (
+        <div
+          role="alert"
+          className="border-b border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700"
+        >
+          {mediaError}
         </div>
       )}
 
@@ -244,13 +450,36 @@ export function NoteEditor({ value, onChange, readOnly = false }: NoteEditorProp
         </div>
       )}
 
-      <div className="relative px-4 py-3">
+      <div
+        data-editor-dropzone
+        onDragOver={(e) => {
+          if (readOnly || !noteId) return;
+          e.preventDefault();
+          setDragActive(true);
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={(e) => {
+          if (readOnly || !noteId) return;
+          e.preventDefault();
+          setDragActive(false);
+          if (e.dataTransfer?.files?.length) {
+            void uploadAndInsertFiles(e.dataTransfer.files);
+          }
+        }}
+        className={`relative px-4 py-3 ${dragActive ? "ring-2 ring-inset ring-stone-500 bg-stone-50" : ""}`}
+      >
         {!readOnly && <SelectionToolbar editor={editor} />}
         <EditorContent
           editor={editor}
           className="tiptap-wrapper min-h-64 text-sm text-stone-900"
         />
-        {!readOnly && <SlashCommandMenu editor={editor} />}
+        {!readOnly && (
+          <SlashCommandMenu
+            editor={editor}
+            onPickAttachment={noteId ? () => fileInputRef.current?.click() : undefined}
+            onStartVoiceMemo={noteId ? () => void startVoiceMemo() : undefined}
+          />
+        )}
       </div>
     </div>
   );

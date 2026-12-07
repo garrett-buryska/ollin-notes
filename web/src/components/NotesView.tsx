@@ -1164,7 +1164,7 @@ export function NotesView({
               className="w-full rounded-xl border border-stone-300 bg-stone-50 p-4 font-mono text-sm text-stone-900 focus:border-stone-900 focus:bg-white focus:outline-none"
             />
           ) : (
-            <NoteEditor value={body} onChange={setBody} readOnly={!canEdit} />
+            <NoteEditor value={body} onChange={setBody} readOnly={!canEdit} noteId={selectedNote?.id} />
           )}
 
           {error && (

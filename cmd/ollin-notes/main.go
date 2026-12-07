@@ -40,7 +40,7 @@ func main() {
 	coreClient := core.NewClient(cfg.OllinCoreURL, cfg.OllinAppToken)
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.New(pool, coreClient),
+		Handler:           server.New(pool, coreClient, cfg.DataDir),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
