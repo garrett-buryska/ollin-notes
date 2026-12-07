@@ -23,6 +23,7 @@ interface NotesSidebarProps {
   onTagFilter: (tag: string) => void;
   onClearFilters: () => void;
   onSelectNote: (note: Note) => void;
+  onChangeNoteVisibility: (noteId: string, visibility: NoteVisibility) => Promise<void>;
   onCreateNotebook: (name: string, space: NoteSpace, parentId?: string) => Promise<void>;
   onRenameNotebook: (id: string, name: string) => Promise<void>;
   onDeleteNotebook: (id: string) => Promise<void>;
@@ -44,6 +45,7 @@ export function NotesSidebar({
   onTagFilter,
   onClearFilters,
   onSelectNote,
+  onChangeNoteVisibility,
   onCreateNotebook,
   onRenameNotebook,
   onDeleteNotebook,
@@ -66,6 +68,27 @@ export function NotesSidebar({
     return nb.space === "household" && currentMemberRole === "admin";
   }
 
+  function canChangeNoteVisibility(n: Note): boolean {
+    if (!currentMemberId || n.owner_id === currentMemberId) return true;
+    return currentMemberRole === "admin" && n.visibility === "household_edit";
+  }
+
+  function renderCreateNotebookForm(className: string) {
+    return (
+      <form onSubmit={handleCreateSubmit} className={className}>
+        <input
+          type="text"
+          aria-label="Notebook name"
+          placeholder="Notebook name…"
+          value={newNotebookName}
+          onChange={(e) => setNewNotebookName(e.target.value)}
+          autoFocus
+          className="w-full rounded border border-stone-300 px-2 py-1 text-xs text-stone-900 focus:border-stone-900 focus:outline-none"
+        />
+      </form>
+    );
+  }
+
   async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
     const trimmed = newNotebookName.trim();
@@ -86,8 +109,9 @@ export function NotesSidebar({
 
   function renderNoteButton(n: Note) {
     const active = !isCreating && n.id === selectedId;
+    const canManageVis = canChangeNoteVisibility(n);
     return (
-      <li key={n.id}>
+      <li key={n.id} className="space-y-0.5">
         <button
           type="button"
           onClick={() => onSelectNote(n)}
@@ -116,6 +140,20 @@ export function NotesSidebar({
             {n.owner_username && n.visibility !== "private" && <span>· {n.owner_username}</span>}
           </span>
         </button>
+        {canManageVis && (
+          <div className="px-2.5">
+            <select
+              aria-label={`Visibility for ${n.title}`}
+              value={n.visibility}
+              onChange={(e) => onChangeNoteVisibility(n.id, e.target.value as NoteVisibility)}
+              className="w-full rounded border border-stone-200 bg-stone-50 px-1.5 py-0.5 text-[10px] text-stone-600 focus:border-stone-900 focus:outline-none"
+            >
+              <option value="private">Private</option>
+              <option value="household_view">Household View</option>
+              <option value="household_edit">Household Edit</option>
+            </select>
+          </div>
+        )}
       </li>
     );
   }
@@ -199,19 +237,8 @@ export function NotesSidebar({
               </div>
 
               {creatingNotebookTarget?.space === space &&
-                creatingNotebookTarget.parentId === nb.id && (
-                  <form onSubmit={handleCreateSubmit} className="ml-4 flex gap-1">
-                    <input
-                      type="text"
-                      aria-label="Notebook name"
-                      placeholder="Notebook name…"
-                      value={newNotebookName}
-                      onChange={(e) => setNewNotebookName(e.target.value)}
-                      autoFocus
-                      className="min-w-0 flex-1 rounded border border-stone-300 px-2 py-1 text-xs text-stone-900 focus:border-stone-900 focus:outline-none"
-                    />
-                  </form>
-                )}
+                creatingNotebookTarget.parentId === nb.id &&
+                renderCreateNotebookForm("ml-4 flex gap-1")}
 
               {!isCollapsed && (
                 <>
@@ -255,19 +282,9 @@ export function NotesSidebar({
           </button>
         </div>
 
-        {creatingNotebookTarget?.space === space && !creatingNotebookTarget.parentId && (
-          <form onSubmit={handleCreateSubmit} className="px-1">
-            <input
-              type="text"
-              aria-label="Notebook name"
-              placeholder="Notebook name…"
-              value={newNotebookName}
-              onChange={(e) => setNewNotebookName(e.target.value)}
-              autoFocus
-              className="w-full rounded border border-stone-300 px-2 py-1 text-xs text-stone-900 focus:border-stone-900 focus:outline-none"
-            />
-          </form>
-        )}
+        {creatingNotebookTarget?.space === space &&
+          !creatingNotebookTarget.parentId &&
+          renderCreateNotebookForm("px-1")}
 
         {renderNotebookTree(space, undefined, 0)}
 

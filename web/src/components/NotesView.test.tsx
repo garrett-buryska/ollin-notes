@@ -299,8 +299,8 @@ describe("NotesView", () => {
 
     expect(await screen.findByDisplayValue("My Note")).toBeInTheDocument();
 
-    // Owner can change visibility via selector
-    const visSelect = screen.getByLabelText(/visibility/i);
+    // Owner can change visibility via selector (editor header)
+    const visSelect = screen.getByLabelText("Visibility");
     await user.selectOptions(visSelect, "household_view");
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -322,7 +322,7 @@ describe("NotesView", () => {
     await user.click(screen.getByRole("button", { name: /alice edit note/i }));
     expect(screen.getByRole("button", { name: /^save$/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^delete$/i })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/visibility/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Visibility")).not.toBeInTheDocument();
   });
 
   it("supports adding/removing tags, filtering by tag, and full-text search", async () => {
@@ -585,6 +585,15 @@ describe("NotesView", () => {
           { status: 200 },
         ),
       )
+      // POST /api/notebooks (nested under Work -> Q2)
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            notebook: { id: "nb-2", owner_id: "m-1", space: "private", parent_id: "nb-1", name: "Q2", sort_order: 0 },
+          }),
+          { status: 201 },
+        ),
+      )
       // DELETE /api/notebooks/nb-1
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -607,6 +616,11 @@ describe("NotesView", () => {
     await user.type(renameInput, "Work{enter}");
 
     expect(await screen.findByText("Work", { selector: "span" })).toBeInTheDocument();
+
+    // Nest a child notebook Q2 under Work
+    await user.click(screen.getByRole("button", { name: /new notebook in work/i }));
+    await user.type(screen.getByLabelText(/notebook name/i), "Q2{enter}");
+    expect(await screen.findByText("Q2", { selector: "span" })).toBeInTheDocument();
 
     // Delete Work
     await user.click(screen.getByRole("button", { name: /delete notebook work/i }));

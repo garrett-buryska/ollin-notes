@@ -186,6 +186,7 @@ func (h *Handler) fetchNoteByID(ctx context.Context, id string) (Note, error) {
 		SELECT `+noteSelectColumns+`
 		FROM notes
 		WHERE id = $1
+		  AND deleted_at IS NULL
 	`, parsedID))
 	if err != nil {
 		return Note{}, err
@@ -420,6 +421,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		SELECT `+noteSelectColumns+`
 		FROM notes
 		WHERE id = $1
+		  AND deleted_at IS NULL
 		  AND (owner_id = $2 OR visibility IN ('household_view', 'household_edit'))
 	`, parsedID, member.ID))
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -110,7 +110,7 @@ func (h *Handler) fetchAccessibleNotebook(ctx context.Context, id string, member
 	return existing, 0, ""
 }
 
-func canDeleteNotebook(nb Notebook, member auth.Member) bool {
+func canManageNotebook(nb Notebook, member auth.Member) bool {
 	if nb.OwnerID == member.ID {
 		return true
 	}
@@ -303,7 +303,7 @@ func (h *Handler) UpdateNotebook(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusBadRequest, "invalid space")
 			return
 		}
-		if parsed != existing.Space && !canDeleteNotebook(existing, member) {
+		if parsed != existing.Space && !canManageNotebook(existing, member) {
 			httpx.WriteError(w, http.StatusForbidden, "only the owner or an admin can move a notebook between spaces")
 			return
 		}
@@ -374,7 +374,7 @@ func (h *Handler) DeleteNotebook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !canDeleteNotebook(existing, member) {
+	if !canManageNotebook(existing, member) {
 		httpx.WriteError(w, http.StatusForbidden, "only the owner or an admin can delete this notebook")
 		return
 	}

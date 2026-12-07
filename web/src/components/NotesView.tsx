@@ -308,17 +308,10 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
     setTags((prev) => prev.filter((t) => t !== target));
   }
 
-  async function handleVisibilityChange(nextVis: NoteVisibility) {
-    setError(null);
-    setStatusMessage(null);
-    if (isCreating || !selectedId) {
-      setVisibility(nextVis);
-      return;
-    }
-
+  async function updateNoteVisibility(noteId: string, nextVis: NoteVisibility) {
     setUpdatingVisibility(true);
     try {
-      const res = await fetch(`/api/notes/${selectedId}/visibility`, {
+      const res = await fetch(`/api/notes/${noteId}/visibility`, {
         method: "PATCH",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -330,13 +323,25 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
       }
       const data = (await res.json()) as { note: Note };
       setNotes((prev) => prev.map((n) => (n.id === data.note.id ? data.note : n)));
-      setVisibility(data.note.visibility);
+      if (selectedId === data.note.id) {
+        setVisibility(data.note.visibility);
+      }
       setStatusMessage("Visibility updated");
     } catch {
       setError("Unable to reach server");
     } finally {
       setUpdatingVisibility(false);
     }
+  }
+
+  async function handleVisibilityChange(nextVis: NoteVisibility) {
+    setError(null);
+    setStatusMessage(null);
+    if (isCreating || !selectedId) {
+      setVisibility(nextVis);
+      return;
+    }
+    await updateNoteVisibility(selectedId, nextVis);
   }
 
   async function handleSave() {
@@ -511,6 +516,7 @@ export function NotesView({ currentMemberId, currentMemberRole, onBack }: NotesV
           onTagFilter={handleTagFilter}
           onClearFilters={handleClearFilters}
           onSelectNote={selectNote}
+          onChangeNoteVisibility={updateNoteVisibility}
           onCreateNotebook={handleCreateNotebook}
           onRenameNotebook={handleRenameNotebook}
           onDeleteNotebook={handleDeleteNotebook}
